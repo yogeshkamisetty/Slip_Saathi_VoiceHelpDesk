@@ -522,12 +522,17 @@ export function createVoiceOutput(
             if (!clipPlayed && !signal.aborted) {
               if (i === 0 && (await hasVoice(lang))) {
                 const wholeOk = await speakBrowser(fullSentence, lang, signal);
-                if (!wholeOk && !signal.aborted) {
-                  needsLargerText = true;
+                if (wholeOk) {
+                  break;
                 }
-                break;
               }
-              const fallbackOk = await speakBrowser(step.fallbackText, lang, signal);
+              let fallbackOk = await speakBrowser(step.fallbackText, lang, signal);
+              if (!fallbackOk && !signal.aborted) {
+                const cloudBlob = await fetchCloud(step.fallbackText, lang, 5_000, signal);
+                if (cloudBlob && !signal.aborted) {
+                  fallbackOk = await playBlob(cloudBlob, signal);
+                }
+              }
               if (!fallbackOk && !signal.aborted) {
                 needsLargerText = true;
               }

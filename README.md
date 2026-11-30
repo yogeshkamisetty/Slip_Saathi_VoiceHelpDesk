@@ -1,5 +1,5 @@
 # Slip Saathi
-A voice help desk that fills bank cash deposit and withdrawal slips for people who cannot read or write. Telugu, Hindi and Indian English.
+A voice help desk that fills bank cash deposit slips, cash withdrawal slips, Fixed Deposit (FD) forms, and Address Change request forms (plus upcoming "Coming Soon" services) for people who cannot read or write. Telugu, Hindi and Indian English.
 
 ## Run
     docker compose up --build

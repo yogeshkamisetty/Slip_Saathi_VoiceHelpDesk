@@ -332,4 +332,24 @@ describe("V2 voice output & sentence splitting (src/speech/output)", () => {
     await output.waitForQuiet(60);
     expect(Date.now() - beforeWait).toBeGreaterThanOrEqual(45);
   });
+
+  it("falls back to Cloud TTS for fixed clips when both local MP3 and browser voice fail", async () => {
+    const fakeBlob = new Blob(["audio"], { type: "audio/wav" });
+    const playAudioUrl = vi.fn().mockResolvedValue(false);
+    const hasBrowserVoiceForLang = vi.fn().mockResolvedValue(false);
+    const speakWithBrowserVoice = vi.fn().mockResolvedValue(false);
+    const fetchCloudTts = vi.fn().mockResolvedValue(fakeBlob);
+    const playBlob = vi.fn().mockResolvedValue(true);
+
+    const output = createVoiceOutput(
+      {},
+      { playAudioUrl, hasBrowserVoiceForLang, speakWithBrowserVoice, fetchCloudTts, playBlob },
+    );
+    output.unlock();
+    const ok = await output.speak("te", "fdTenure.ask");
+
+    expect(ok).toBe(true);
+    expect(fetchCloudTts).toHaveBeenCalledTimes(1);
+    expect(playBlob).toHaveBeenCalledWith(fakeBlob, expect.any(Object));
+  });
 });
