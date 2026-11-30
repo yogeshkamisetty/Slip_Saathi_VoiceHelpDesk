@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: slip-saathi
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_TTS_MODEL
+        value: gemini-3.8-flash-tts
+      - key: STAFF_PASSCODE
+        generateValue: true

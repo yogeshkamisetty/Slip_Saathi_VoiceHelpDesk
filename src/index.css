@@ -1,0 +1,127 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700;900&family=Noto+Sans+Devanagari:wght@400;600;700;900&family=Noto+Sans+Tamil:wght@400;600;700;900&family=Noto+Sans+Telugu:wght@400;600;700;900&display=swap");
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color: #111827;
+    background-color: #fffbf5;
+    font-family:
+      "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Noto Sans Tamil", sans-serif;
+    font-size: 16px;
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    background-color: #fffbf5;
+    color: #111827;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@layer components {
+  .kiosk-focus:focus-visible {
+    outline: 4px solid #0b3d91;
+    outline-offset: 3px;
+  }
+
+  .kiosk-focus-on-primary:focus-visible {
+    outline: 4px solid #f59e0b;
+    outline-offset: 4px;
+  }
+
+  .mic-listening::before,
+  .mic-listening::after {
+    position: absolute;
+    inset: -18px;
+    border: 5px solid #f59e0b;
+    border-radius: 9999px;
+    pointer-events: none;
+    content: "";
+    animation: mic-ring-pulse 1.8s ease-out infinite;
+  }
+
+  .mic-listening::after {
+    animation-delay: 0.65s;
+  }
+
+  .mic-spinner {
+    width: 56px;
+    height: 56px;
+    border: 6px solid rgb(255 255 255 / 35%);
+    border-top-color: #ffffff;
+    border-radius: 9999px;
+    animation: kiosk-spin 0.95s linear infinite;
+  }
+}
+
+@keyframes mic-ring-pulse {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+}
+
+@keyframes kiosk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .mic-listening::before {
+    opacity: 1 !important;
+    transform: scale(1.08) !important;
+  }
+
+  .mic-listening::after {
+    display: none;
+  }
+}
+
+@page {
+  size: A5;
+  margin: 8mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-slip {
+    width: 100%;
+    max-width: 132mm;
+    margin: 0;
+    border-width: 1px;
+    box-shadow: none;
+  }
+}

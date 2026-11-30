@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build client and server
+        run: npm run build
+
+      - name: Start container with Docker Compose
+        run: docker compose up -d --build
+
+      - name: Verify running service
+        run: |
+          sleep 10
+          curl --fail http://localhost:3000
+          curl --fail http://localhost:3000/api/health
+
+      - name: Stop Docker Compose
+        if: always()
+        run: docker compose down

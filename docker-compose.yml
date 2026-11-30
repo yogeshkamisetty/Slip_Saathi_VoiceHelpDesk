@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+    - "3000:3000"
+    environment:
+      PORT: "3000"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      GEMINI_TTS_MODEL: ${GEMINI_TTS_MODEL:-gemini-3.8-flash-tts}
+      STAFF_PASSCODE: ${STAFF_PASSCODE:-demo123}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}

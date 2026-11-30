@@ -1,0 +1,320 @@
+[
+  {
+    "fn": "parseLanguage",
+    "lang": "en",
+    "input": "हिन्दी",
+    "expected": "hi"
+  },
+  {
+    "fn": "parseLanguage",
+    "lang": "en",
+    "input": "తెలుగు భాష",
+    "expected": "te"
+  },
+  {
+    "fn": "parseLanguage",
+    "lang": "en",
+    "input": ["noisy words", "தமிழ்"],
+    "expected": "ta"
+  },
+  {
+    "fn": "parseLanguage",
+    "lang": "hi",
+    "input": "अंग्रेज़ी",
+    "expected": "en"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "hi",
+    "input": "mujhe paise jama karne hain",
+    "expected": "deposit"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "hi",
+    "input": "जमा खाते से पैसे निकालने हैं",
+    "expected": "withdraw"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "te",
+    "input": "నాకు డబ్బు జమ చేయాలి",
+    "expected": "deposit"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "ta",
+    "input": "பணம் எடுக்கணும்",
+    "expected": "withdraw"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "en",
+    "input": "I need help with pension",
+    "expected": "help:pension"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "hi",
+    "input": "पासबुक अपडेट करानी है",
+    "expected": "help:passbook"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "hi",
+    "input": "हाँ बिल्कुल सही है",
+    "expected": "yes"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "hi",
+    "input": "हाँ नहीं गलत है",
+    "expected": "no"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "te",
+    "input": "అవును సరైనది",
+    "expected": "yes"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "ta",
+    "input": "இல்லை தவறு",
+    "expected": "no"
+  },
+  {
+    "fn": "parseDigits",
+    "lang": "en",
+    "input": "twelve thirty four double five triple zero",
+    "expected": "123455000"
+  },
+  {
+    "fn": "parseDigits",
+    "lang": "hi",
+    "input": "branch १२ है लेकिन मेरा खाता नंबर ९८७६ ५४३२ १०९८ धन्यवाद",
+    "expected": "987654321098"
+  },
+  {
+    "fn": "parseDigits",
+    "lang": "te",
+    "input": "ఇరవై నాలుగు ౫౬౭౮",
+    "expected": "245678"
+  },
+  {
+    "fn": "parseDigits",
+    "lang": "ta",
+    "input": "இருபத்தி நான்கு ௧௨௩௪",
+    "expected": "241234"
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "te",
+    "input": "రెండున్నర వేలు",
+    "expected": 2500
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "hi",
+    "input": "dhai hazaar",
+    "expected": 2500
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "hi",
+    "input": "सवा लाख रुपये",
+    "expected": 125000
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "hi",
+    "input": "साढ़े तीन हज़ार",
+    "expected": 3500
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "hi",
+    "input": "paune do hazaar",
+    "expected": 1750
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "hi",
+    "input": "paune hazaar",
+    "expected": 750
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "en",
+    "input": "counter 2 deposit ₹1,50,000 only",
+    "expected": 150000
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "ta",
+    "input": "இரண்டரை ஆயிரம் ரூபாய்",
+    "expected": 2500
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "te",
+    "input": "ఐదు వందల నోట్లు ఇరవై",
+    "expected": { "500": 20 }
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "en",
+    "input": "twenty 500 notes",
+    "expected": { "500": 20 }
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "en",
+    "input": "6 of 200 and 3 of 100",
+    "expected": { "200": 6, "100": 3 }
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "hi",
+    "input": "paanch sau ke bees aur sau ke paanch",
+    "expected": { "500": 20, "100": 5 }
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "en",
+    "input": "500 three",
+    "expected": { "500": 3 }
+  },
+  {
+    "fn": "parseCommand",
+    "lang": "en",
+    "input": "please go back or restart",
+    "expected": "restart"
+  },
+  {
+    "fn": "parseCommand",
+    "lang": "hi",
+    "input": "सवाल फिर सुनें",
+    "expected": "repeat"
+  },
+  {
+    "fn": "parseCommand",
+    "lang": "te",
+    "input": "వెనక్కి",
+    "expected": "back"
+  },
+  {
+    "fn": "parseCommand",
+    "lang": "ta",
+    "input": "ஊழியரை அழைக்கவும்",
+    "expected": "staff"
+  },
+  {
+    "fn": "isSensitive",
+    "lang": "en",
+    "input": "my pin is 4321",
+    "expected": true
+  },
+  {
+    "fn": "isSensitive",
+    "lang": "en",
+    "input": "in my opinion spinning",
+    "expected": false
+  },
+  {
+    "fn": "isSensitive",
+    "lang": "hi",
+    "input": "मेरा ओटीपी 123456 है",
+    "expected": true
+  },
+  {
+    "fn": "isSensitive",
+    "lang": "ta",
+    "input": "பின்னால்",
+    "expected": false
+  },
+  {
+    "fn": "parseDigits",
+    "lang": "te",
+    "input": "ఫైవ్ ఫోర్",
+    "expected": "54"
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "te",
+    "input": "పన్నెండువేలు",
+    "expected": 12000
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "te",
+    "input": "లక్షన్నర",
+    "expected": 150000
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "ta",
+    "input": "பன்னிரண்டாயிரம்",
+    "expected": 12000
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "ta",
+    "input": "இரண்டாயிரத்து ஐநூறு",
+    "expected": 2500
+  },
+  {
+    "fn": "parseAmount",
+    "lang": "ta",
+    "input": "பன்னிரண்டாயிரத்து ஐநூறு",
+    "expected": 12500
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "te",
+    "input": "అవునండి",
+    "expected": "yes"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "te",
+    "input": "వద్దండి",
+    "expected": "no"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "ta",
+    "input": "ஆமாங்க",
+    "expected": "yes"
+  },
+  {
+    "fn": "parseYesNo",
+    "lang": "ta",
+    "input": "வேணாம்",
+    "expected": "no"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "hi",
+    "input": "पैसे निकलवाने हैं",
+    "expected": "withdraw"
+  },
+  {
+    "fn": "parsePurpose",
+    "lang": "te",
+    "input": "డబ్బు డ్రా చేయాలి",
+    "expected": "withdraw"
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "ta",
+    "input": "ஐநூறு ரூபாய் நோட்டு இருபது",
+    "expected": { "500": 20 }
+  },
+  {
+    "fn": "parseNotes",
+    "lang": "en",
+    "input": "twenty notes of five hundred",
+    "expected": { "500": 20 }
+  }
+]

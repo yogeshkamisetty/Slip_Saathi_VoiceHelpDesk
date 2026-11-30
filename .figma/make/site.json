@@ -1,0 +1,11 @@
+{
+  "title": "Slip Saathi — Voice Bank Help Desk",
+  "description": "A multilingual voice-guided desk helps people who struggle with reading or writing complete bank deposit and withdrawal slips with confidence.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
