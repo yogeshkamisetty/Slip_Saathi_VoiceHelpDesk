@@ -16,4 +16,4 @@ services:
       - key: GEMINI_TTS_MODEL
         value: gemini-3.8-flash-tts
       - key: STAFF_PASSCODE
-        generateValue: true
+        value: demo123

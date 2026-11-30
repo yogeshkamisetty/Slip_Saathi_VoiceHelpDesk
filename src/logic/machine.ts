@@ -709,7 +709,7 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
     case "start": {
       if (event.type === "SPEECH") {
         const detectedLang = parseLanguage(event.input, state.lang);
-        if (detectedLang) {
+        if (detectedLang && detectedLang !== "ta") {
           return goToStep(
             { ...state, lang: detectedLang, safetyAlert: false },
             "purpose",
@@ -731,7 +731,7 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
       }
       if (event.type === "SPEECH") {
         const detected = parseLanguage(event.input, state.lang);
-        if (detected) {
+        if (detected && detected !== "ta") {
           return goToStep(
             {
               ...state,
@@ -893,8 +893,10 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
             "account.removedLast",
           );
         }
-        if (yn === "yes" && canFinishOpenAccount(state)) {
-          return finishAccountStep({ ...state, transcript });
+        if (yn === "yes") {
+          return canFinishOpenAccount(state)
+            ? finishAccountStep({ ...state, transcript })
+            : goToStep({ ...state, transcript }, "account", "account.ask");
         }
 
         return recordFailure({ ...state, transcript });

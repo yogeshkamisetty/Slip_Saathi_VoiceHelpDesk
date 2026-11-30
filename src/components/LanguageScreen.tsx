@@ -22,7 +22,6 @@ export interface LanguageScreenProps {
 const DEFAULT_LANGUAGES: LanguageChoice[] = [
   { lang: "hi", label: "हिन्दी", sublabel: "Hindi" },
   { lang: "te", label: "తెలుగు", sublabel: "Telugu" },
-  { lang: "ta", label: "தமிழ்", sublabel: "Tamil" },
   { lang: "en", label: "English" },
 ];
 
@@ -42,7 +41,7 @@ export function LanguageScreen({
   onMic,
   onSelect,
   heading = "Choose your language",
-  subheading = "अपनी भाषा चुनें  •  భాషను ఎంచుకోండి  •  மொழியைத் தேர்ந்தெடுக்கவும்",
+  subheading = "अपनी भाषा चुनें  •  భాషను ఎంచుకోండి",
   languages = DEFAULT_LANGUAGES,
   micStatusLabels,
 }: LanguageScreenProps) {
@@ -64,7 +63,7 @@ export function LanguageScreen({
         </p>
       )}
 
-      <div className="mt-8 grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="mt-8 grid w-full grid-cols-1 gap-4 sm:grid-cols-3">
         {languages.map((item) => (
           <button
             key={item.lang}

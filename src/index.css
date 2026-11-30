@@ -118,8 +118,9 @@
   }
 
   .print-slip {
+    zoom: 0.65;
     width: 100%;
-    max-width: 132mm;
+    max-width: none;
     margin: 0;
     border-width: 1px;
     box-shadow: none;

@@ -123,7 +123,7 @@ function convertWavToMp3(wavBuffer, mp3Path) {
 }
 
 async function main() {
-  const languages = ["en", "hi", "te", "ta"];
+  const languages = ["te", "hi", "en"];
   const tasks = [];
 
   for (const lang of languages) {

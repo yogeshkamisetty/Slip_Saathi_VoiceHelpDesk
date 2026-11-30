@@ -128,8 +128,6 @@ function resolvePathView(): AppViewMode {
   const pathname = window.location.pathname;
   if (pathname === "/staff") return "staff";
   if (pathname === "/lab") return "lab";
-  if (pathname === "/video") return "video";
-  if (pathname === "/demo") return "demo";
   return "kiosk";
 }
 
@@ -444,7 +442,7 @@ export default function App() {
             } catch {
               // Ignore sandbox print dialog restrictions
             }
-            setPrintSlipData(null);
+            window.setTimeout(() => setPrintSlipData(null), 30000);
             dispatchRef.current({
               type: "PRINT_COMPLETED",
               token: createdToken,
@@ -1302,15 +1300,6 @@ export default function App() {
         >
           <Icon name="staff" size={22} />
           <span>{t("staffDeskBtn")}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigateView("demo")}
-          className="kiosk-focus-on-primary flex min-h-16 items-center gap-2 rounded-[20px] border-2 border-[#111827] bg-[#111827] px-4 py-2.5 text-[20px] font-bold text-white shadow-md"
-        >
-          <Icon name="settings" size={22} />
-          <span>Demo</span>
         </button>
       </div>
     </>

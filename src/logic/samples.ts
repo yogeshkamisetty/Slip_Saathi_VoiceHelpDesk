@@ -9,7 +9,6 @@ export function getStepSamples(state: MachineState): TestModeSample[] {
     return [
       { label: "हिन्दी", text: "हिन्दी" },
       { label: "తెలుగు", text: "తెలుగు" },
-      { label: "தமிழ்", text: "தமிழ்" },
       { label: "English", text: "English" },
     ];
   }
