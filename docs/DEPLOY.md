@@ -37,48 +37,6 @@ curl http://localhost:3000/api/health
 
 ---
 
-## Option 2: Firebase Hosting (Frontend) + Google Cloud Run (Docker Backend)
-
-Firebase Hosting alone only serves static files, so link `/api/**` directly to Cloud Run running this project's `Dockerfile`:
-
-1. Deploy the Docker image to Cloud Run (`slip-saathi` in `asia-south1`, `--max-instances 1`).
-2. Add this rewrite **above** the `"**"` rule in `firebase.json`:
-   ```json
-   {
-     "source": "/api/**",
-     "run": {
-       "serviceId": "slip-saathi",
-       "region": "asia-south1"
-     }
-   }
-   ```
-3. Build and deploy hosting:
-   ```bash
-   pnpm exec vite build
-   firebase deploy --only hosting
-   ```
-
----
-
-## Option 3: Vercel (Frontend) + Docker Backend (Render / Cloud Run / Railway)
-
-Because `server/store.ts` holds tickets and metrics in memory, **do not** run the Express API as stateless Vercel Serverless Functions (tickets created on one isolate will disappear on `/staff` polling). Instead, host the frontend on Vercel and connect `/api/*` to the Docker backend:
-
-### Same-origin proxy (recommended — zero CORS)
-Add this rewrite **first** inside `vercel.json`:
-```json
-{
-  "source": "/api/:path*",
-  "destination": "https://your-docker-backend.onrender.com/api/:path*"
-}
-```
-
-### Or direct cross-origin API URL
-1. On Vercel project settings, set `VITE_API_BASE_URL=https://your-docker-backend.onrender.com`.
-2. On the Docker backend, set `CORS_ORIGIN=https://your-app.vercel.app`.
-
----
-
 ## Environment Variables
 
 | Variable | Default | Purpose |

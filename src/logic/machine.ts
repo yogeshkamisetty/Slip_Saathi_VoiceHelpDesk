@@ -727,7 +727,10 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
 
   // Global speech guards: 1) sensitive words -> SafetyBanner & ignore; 2) global commands
   if (event.type === "SPEECH") {
-    if (isSensitive(event.input, state.lang)) {
+    const isPostalPin =
+      state.step === "address" &&
+      /pin ?code|पिन ?कोड|పిన్ ?కోడ్/i.test(firstUtteranceText(event.input));
+    if (!isPostalPin && isSensitive(event.input, state.lang)) {
       return {
         state: {
           ...state,

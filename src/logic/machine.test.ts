@@ -330,18 +330,19 @@ describe("src/logic/machine", () => {
     expect(state.step).toBe("address");
 
     ({ state } = runEvents(state, [
-      { type: "SET_ADDRESS", address: "14-2 Gandhi Nagar, Rampur 522001" },
+      { type: "SPEECH", input: "14-2 Gandhi Nagar, PIN code 521230" },
       { type: "YES" },
     ]));
+    expect(state.safetyAlert).toBe(false);
     expect(state.step).toBe("summary");
-    expect(state.newAddress).toBe("14-2 GANDHI NAGAR, RAMPUR 522001");
+    expect(state.newAddress).toBe("14-2 GANDHI NAGAR, PIN CODE 521230");
 
     const printed = transition(state, { type: "SUMMARY_PRINT" });
     const slipEffect = printed.effects.find((e) => e.type === "PRINT_SLIP");
     const ticketEffect = printed.effects.find((e) => e.type === "CREATE_TICKET");
     if (slipEffect?.type === "PRINT_SLIP") {
       expect(slipEffect.slip.type).toBe("address");
-      expect(slipEffect.slip.newAddress).toBe("14-2 GANDHI NAGAR, RAMPUR 522001");
+      expect(slipEffect.slip.newAddress).toBe("14-2 GANDHI NAGAR, PIN CODE 521230");
     }
     if (ticketEffect?.type === "CREATE_TICKET") {
       expect(ticketEffect.payload.type).toBe("address");
