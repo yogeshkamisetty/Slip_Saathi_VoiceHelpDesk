@@ -9,7 +9,7 @@ export type MicState =
   | "processing"
   | "error";
 
-export type FlowType = "deposit" | "withdraw";
+export type FlowType = "deposit" | "withdraw" | "fd" | "address";
 
 export type NoteDenomination = "500" | "200" | "100" | "50" | "20" | "10" | "5" | "2" | "1";
 
@@ -28,6 +28,8 @@ export interface SlipData {
   amount: number;
   amountWords: string;
   notes?: Notes;
+  fdTenure?: string;
+  newAddress?: string;
   token?: string;
   fromPassbook?: boolean;
 }
@@ -61,6 +63,8 @@ export type StepIconName =
   | "name"
   | "amount"
   | "notes"
+  | "fd"
+  | "address"
   | "summary"
   | "done"
   | "help";

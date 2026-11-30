@@ -32,7 +32,7 @@ const emptyQuerySchema = z.object({}).strict();
 const createTicketBodySchema = z
   .object({
     branchCode: z.string().trim().min(1).max(64),
-    type: z.enum(["deposit", "withdraw", "help"]),
+    type: z.enum(["deposit", "withdraw", "fd", "address", "help"]),
     helpCategory: z.string().trim().max(64).optional(),
     message: z.string().max(500).optional(),
     maskedAccount: z

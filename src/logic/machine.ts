@@ -6,6 +6,7 @@ import {
   parseAmount,
   parseCommand,
   parseDigits,
+  parseFdTenure,
   parseLanguage,
   parseNotes,
   parsePurpose,
@@ -27,12 +28,14 @@ export type MachineStep =
   | "name"
   | "amount"
   | "notes"
+  | "fdTenure"
+  | "address"
   | "summary"
   | "changeSelect"
   | "print"
   | "token";
 
-export type EditableStep = "account" | "name" | "amount" | "notes";
+export type EditableStep = "account" | "name" | "amount" | "notes" | "fdTenure" | "address";
 
 export interface PendingPassbookInfo {
   accountNumber: string;
@@ -59,6 +62,9 @@ export interface MachineState {
   amountWords: string;
   notes: Notes;
   notesMismatch: boolean;
+  fdTenure: string;
+  pendingAddress: string;
+  newAddress: string;
   returnToSummary: boolean;
   token: string;
   promptKey: string;
@@ -75,7 +81,7 @@ export type MachineEvent =
   | { type: "START" }
   | { type: "SPEECH"; input: RecognizerInput }
   | { type: "SELECT_LANGUAGE"; lang: Lang }
-  | { type: "CHOOSE_PURPOSE"; choice: "deposit" | "withdraw" | "other" }
+  | { type: "CHOOSE_PURPOSE"; choice: "deposit" | "withdraw" | "fd" | "address" | "other" }
   | { type: "YES" }
   | { type: "NO" }
   | { type: "BACK" }
@@ -91,6 +97,8 @@ export type MachineEvent =
   | { type: "PASSBOOK_RESULT"; accountNumber: string; name?: string }
   | { type: "PASSBOOK_ERROR"; errorKey?: string }
   | { type: "SET_AMOUNT"; amount: number }
+  | { type: "SET_FD_TENURE"; tenure: string }
+  | { type: "SET_ADDRESS"; address: string }
   | { type: "NOTES_CHANGE"; notes: Notes }
   | { type: "NOTES_DONE" }
   | { type: "NOTES_RESET" }
@@ -189,8 +197,10 @@ export function buildSlipFromState(
     accountNumber: getAccountDigits(state),
     name: state.name,
     amount: state.amount,
-    amountWords: state.amountWords || rupeesInWords(state.amount),
+    amountWords: state.amountWords || (state.amount > 0 ? rupeesInWords(state.amount) : ""),
     notes: state.flowType === "deposit" ? state.notes : undefined,
+    fdTenure: state.flowType === "fd" ? state.fdTenure || undefined : undefined,
+    newAddress: state.flowType === "address" ? state.newAddress || undefined : undefined,
     token: state.token || undefined,
     fromPassbook: state.fromPassbook,
   };
@@ -220,6 +230,9 @@ export function createInitialState(
     amountWords: "",
     notes: {},
     notesMismatch: false,
+    fdTenure: "",
+    pendingAddress: "",
+    newAddress: "",
     returnToSummary: false,
     token: "",
     promptKey: "start.welcome",
@@ -309,10 +322,35 @@ function detectChangeField(input: RecognizerInput, lang: Lang): EditableStep | n
     "பணம்",
   ]);
   const notesWords = new Set(["note", "notes", "नोट", "నోట్లు", "నోటు", "நோட்டு", "பணத்தாள்", "பணத்தாள்கள்"]);
+  const tenureWords = new Set([
+    "tenure",
+    "period",
+    "duration",
+    "year",
+    "years",
+    "month",
+    "months",
+    "अवधि",
+    "समय",
+    "साल",
+    "కాలపరిమితి",
+    "సంవత్సరం",
+    "సంవత్సరాలు",
+  ]);
+  const addressWords = new Set([
+    "address",
+    "पता",
+    "एड्रेस",
+    "చిరునామా",
+    "అడ్రస్",
+    "முகவரி",
+  ]);
 
   for (const raw of candidates) {
     const toks = tokenize(raw);
     if (toks.some((t) => notesWords.has(t))) return "notes";
+    if (toks.some((t) => tenureWords.has(t))) return "fdTenure";
+    if (toks.some((t) => addressWords.has(t))) return "address";
     if (toks.some((t) => amountWords.has(t))) return "amount";
     if (toks.some((t) => nameWords.has(t))) return "name";
     if (toks.some((t) => accountWords.has(t))) return "account";
@@ -361,10 +399,24 @@ function stepBack(state: MachineState): TransitionResult {
       return goToStep(state, "name", "name.ask");
     case "notes":
       return goToStep({ ...state, notesMismatch: false }, "amount", "amount.ask");
+    case "fdTenure":
+      return goToStep(state, "amount", "amount.ask");
+    case "address":
+      if (state.pendingAddress) {
+        return goToStep({ ...state, pendingAddress: "" }, "address", "address.ask");
+      }
+      return goToStep(state, "name", "name.ask");
     case "summary":
-      return state.flowType === "deposit"
-        ? goToStep(state, "notes", "notes.ask")
-        : goToStep(state, "amount", "amount.ask");
+      if (state.flowType === "deposit") {
+        return goToStep(state, "notes", "notes.ask");
+      }
+      if (state.flowType === "fd") {
+        return goToStep(state, "fdTenure", "fdTenure.ask");
+      }
+      if (state.flowType === "address") {
+        return goToStep(state, "address", "address.ask");
+      }
+      return goToStep(state, "amount", "amount.ask");
     case "changeSelect":
       return goToStep(state, "summary", "summary.ask");
     default:
@@ -535,19 +587,23 @@ function startPrintTransition(state: MachineState): TransitionResult {
     errorKey: undefined,
     failures: 0,
   };
+  const ticketPayload = {
+    branchCode: state.branch.branchCode,
+    type: state.flowType,
+    maskedAccount: maskAccountForTicket(slip.accountNumber),
+    name: slip.name,
+    ...(state.flowType !== "address" ? { amount: slip.amount } : {}),
+    ...(state.flowType === "fd" && slip.fdTenure
+      ? { helpCategory: slip.fdTenure, message: `FD Tenure: ${slip.fdTenure}` }
+      : {}),
+    lang: state.lang,
+  };
   return {
     state: printingState,
     effects: [
       {
         type: "CREATE_TICKET",
-        payload: {
-          branchCode: state.branch.branchCode,
-          type: state.flowType,
-          maskedAccount: maskAccountForTicket(slip.accountNumber),
-          name: slip.name,
-          amount: slip.amount,
-          lang: state.lang,
-        },
+        payload: ticketPayload,
       },
       {
         type: "RECORD_METRIC",
@@ -761,7 +817,14 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
           );
         }
         return goToStep(
-          { ...state, flowType: event.choice, safetyAlert: false },
+          {
+            ...state,
+            flowType: event.choice,
+            fdTenure: "",
+            pendingAddress: "",
+            newAddress: "",
+            safetyAlert: false,
+          },
           "account",
           "account.ask",
         );
@@ -769,9 +832,22 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
       if (event.type === "SPEECH") {
         const transcript = firstUtteranceText(event.input);
         const purpose = parsePurpose(event.input, state.lang);
-        if (purpose === "deposit" || purpose === "withdraw") {
+        if (
+          purpose === "deposit" ||
+          purpose === "withdraw" ||
+          purpose === "fd" ||
+          purpose === "address"
+        ) {
           return goToStep(
-            { ...state, flowType: purpose, transcript, safetyAlert: false },
+            {
+              ...state,
+              flowType: purpose,
+              fdTenure: "",
+              pendingAddress: "",
+              newAddress: "",
+              transcript,
+              safetyAlert: false,
+            },
             "account",
             "account.ask",
           );
@@ -991,6 +1067,9 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
         if (!accepted.name) {
           return goToStep(accepted, "name", "name.ask");
         }
+        if (accepted.flowType === "address") {
+          return goToStep(accepted, "address", "address.ask");
+        }
         return goToStep(accepted, "amount", "amount.ask");
       }
 
@@ -1027,6 +1106,9 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
           };
           if (committed.returnToSummary) {
             return goToStep({ ...committed, returnToSummary: false }, "summary", "summary.ask");
+          }
+          if (committed.flowType === "address") {
+            return goToStep(committed, "address", "address.ask");
           }
           return goToStep(committed, "amount", "amount.ask");
         }
@@ -1117,9 +1199,13 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
             return goToStep({ ...committed, returnToSummary: false }, "summary", "summary.ask");
           }
 
-          return committed.flowType === "deposit"
-            ? goToStep({ ...committed, notes: {}, notesMismatch: false }, "notes", "notes.ask")
-            : goToStep(committed, "summary", "summary.ask");
+          if (committed.flowType === "deposit") {
+            return goToStep({ ...committed, notes: {}, notesMismatch: false }, "notes", "notes.ask");
+          }
+          if (committed.flowType === "fd") {
+            return goToStep(committed, "fdTenure", "fdTenure.ask");
+          }
+          return goToStep(committed, "summary", "summary.ask");
         }
 
         if (event.type === "SPEECH") {
@@ -1265,6 +1351,111 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
       return { state, effects: [] };
     }
 
+    case "fdTenure": {
+      if (event.type === "SET_FD_TENURE") {
+        const tenure = event.tenure.trim();
+        if (!tenure) return { state, effects: [] };
+        return goToStep(
+          { ...state, fdTenure: tenure, returnToSummary: false, safetyAlert: false },
+          "summary",
+          "summary.ask",
+        );
+      }
+
+      if (event.type === "SPEECH") {
+        const transcript = firstUtteranceText(event.input);
+        const parsed = parseFdTenure(event.input, state.lang);
+        if (parsed) {
+          return goToStep(
+            {
+              ...state,
+              fdTenure: parsed,
+              transcript,
+              returnToSummary: false,
+              safetyAlert: false,
+            },
+            "summary",
+            "summary.ask",
+          );
+        }
+        return recordFailure({ ...state, transcript });
+      }
+
+      return { state, effects: [] };
+    }
+
+    case "address": {
+      if (state.pendingAddress) {
+        const yn =
+          event.type === "YES"
+            ? "yes"
+            : event.type === "NO"
+              ? "no"
+              : event.type === "SPEECH"
+                ? parseYesNo(event.input, state.lang)
+                : null;
+
+        if (yn === "yes") {
+          const committed: MachineState = {
+            ...state,
+            newAddress: state.pendingAddress,
+            pendingAddress: "",
+            returnToSummary: false,
+            safetyAlert: false,
+          };
+          return goToStep(committed, "summary", "summary.ask");
+        }
+
+        if (yn === "no") {
+          return goToStep({ ...state, pendingAddress: "" }, "address", "address.ask");
+        }
+
+        if (event.type === "SPEECH") {
+          return recordFailure({
+            ...state,
+            transcript: firstUtteranceText(event.input),
+          });
+        }
+        return { state, effects: [] };
+      }
+
+      if (event.type === "SET_ADDRESS") {
+        const cleaned = event.address.replace(/\s+/g, " ").trim();
+        if (cleaned.length < 4) {
+          return recordFailure(state);
+        }
+        const displayAddr = cleaned.toUpperCase();
+        return goToStep(
+          { ...state, pendingAddress: displayAddr, safetyAlert: false },
+          "address",
+          "address.confirm",
+          { address: displayAddr },
+        );
+      }
+
+      if (event.type === "SPEECH") {
+        const raw = firstUtteranceText(event.input);
+        const cleaned = raw.replace(/\s+/g, " ").trim();
+        if (cleaned.length < 4) {
+          return recordFailure({ ...state, transcript: raw });
+        }
+        const displayAddr = cleaned.toUpperCase();
+        return goToStep(
+          {
+            ...state,
+            pendingAddress: displayAddr,
+            transcript: raw,
+            safetyAlert: false,
+          },
+          "address",
+          "address.confirm",
+          { address: displayAddr },
+        );
+      }
+
+      return { state, effects: [] };
+    }
+
     case "summary": {
       if (event.type === "SUMMARY_PRINT" || event.type === "YES") {
         return startPrintTransition(state);
@@ -1306,7 +1497,7 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
         if (chosenField === "name") {
           return goToStep({ ...base, pendingName: "" }, "name", "name.ask");
         }
-        if (chosenField === "amount") {
+        if (chosenField === "amount" && state.flowType !== "address") {
           return goToStep(
             {
               ...base,
@@ -1319,6 +1510,12 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
         }
         if (chosenField === "notes" && state.flowType === "deposit") {
           return goToStep({ ...base, notes: {}, notesMismatch: false }, "notes", "notes.ask");
+        }
+        if (chosenField === "fdTenure" && state.flowType === "fd") {
+          return goToStep(base, "fdTenure", "fdTenure.ask");
+        }
+        if (chosenField === "address" && state.flowType === "address") {
+          return goToStep({ ...base, pendingAddress: "" }, "address", "address.ask");
         }
       }
 

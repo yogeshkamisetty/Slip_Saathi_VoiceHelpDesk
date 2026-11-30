@@ -91,7 +91,11 @@ export function StaffDashboard({ tickets, stats, onServe }: StaffDashboardProps)
                         ? "deposit"
                         : ticket.type === "withdraw"
                           ? "withdraw"
-                          : "other";
+                          : ticket.type === "fd"
+                            ? "fd"
+                            : ticket.type === "address"
+                              ? "address"
+                              : "other";
 
                     return (
                       <tr key={ticket.id} className="align-middle">

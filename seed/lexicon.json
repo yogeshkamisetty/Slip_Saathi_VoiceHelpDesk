@@ -6,6 +6,18 @@
     "en": ["english", "अंग्रेजी", "अंग्रेज़ी", "angrezi", "ఇంగ్లీష్", "ஆங்கிலம்"]
   },
   "purpose": {
+    "fd": {
+      "en": ["fixed deposit", "fd", "fd form", "term deposit"],
+      "hi": ["फिक्स्ड डिपॉजिट", "एफडी", "एफडी फॉर्म", "मियादी जमा", "fd"],
+      "te": ["ఫిక్స్డ్ డిపాజిట్", "ఫిక్స్‌డ్ డిపాజిట్", "ఎఫ్డీ", "ఎఫ్‌డి", "ఎఫ్ డి", "fd"],
+      "ta": ["நிலையான வைப்பு", "எஃப்டி", "fd"]
+    },
+    "address": {
+      "en": ["address", "change address", "address change", "update address", "new address"],
+      "hi": ["पता", "पता बदलना", "पता बदलें", "एड्रेस", "एड्रेस बदलना"],
+      "te": ["చిరునామా", "చిరునామా మార్పు", "చిరునామా మార్చాలి", "అడ్రస్", "అడ్రస్ మార్చాలి"],
+      "ta": ["முகவரி", "முகவரி மாற்றம்"]
+    },
     "withdraw": {
       "en": ["withdraw", "withdrawal", "take out", "cash out", "pull out", "take money", "get cash", "draw money"],
       "hi": ["निकालना", "निकालने", "निकालनी", "निकालें", "निकालो", "निकासी", "निकलवाना", "निकलवाने", "निकलवानी", "nikalna", "nikalne", "nikalni", "nikalo", "nikasi", "nikalwana", "nikalwane"],

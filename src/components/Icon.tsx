@@ -79,6 +79,19 @@ export function Icon({ name, size = 36, className }: IconProps) {
         <path d="M6.5 9.5h.01M17.5 14.5h.01" />
       </>
     ),
+    fd: (
+      <>
+        <rect x="3" y="4" width="18" height="16" rx="2.5" />
+        <path d="M8 9h8M8 13h5" />
+        <circle cx="16.5" cy="14.5" r="2.5" />
+      </>
+    ),
+    address: (
+      <>
+        <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
+        <circle cx="12" cy="11" r="2.2" />
+      </>
+    ),
     summary: (
       <>
         <rect x="5" y="3" width="14" height="18" rx="2" />

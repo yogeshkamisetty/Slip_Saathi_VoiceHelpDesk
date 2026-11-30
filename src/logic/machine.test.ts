@@ -284,4 +284,69 @@ describe("src/logic/machine", () => {
       expect(createTicketEffect.payload.maskedAccount).toBe("XXXX XXXX 6789");
     }
   });
+
+  it("completes Fixed Deposit (FD) flow including tenure selection, summary edit, and print", () => {
+    let { state } = runEvents(createInitialState(), [
+      { type: "START" },
+      { type: "SELECT_LANGUAGE", lang: "te" },
+      { type: "SPEECH", input: "ఫిక్స్డ్ డిపాజిట్" },
+    ]);
+    expect(state.flowType).toBe("fd");
+    expect(state.step).toBe("account");
+
+    ({ state } = runEvents(state, [
+      { type: "SPEECH", input: "123456784521" },
+      { type: "SPEECH", input: "K. Lakshmamma" },
+      { type: "YES" },
+      { type: "SET_AMOUNT", amount: 50000 },
+      { type: "YES" },
+    ]));
+    expect(state.step).toBe("fdTenure");
+
+    ({ state } = runEvents(state, [{ type: "SPEECH", input: "2 సంవత్సరాలు" }]));
+    expect(state.step).toBe("summary");
+    expect(state.fdTenure).toBe("2 Years");
+
+    const printed = transition(state, { type: "SUMMARY_PRINT" });
+    expect(printed.state.step).toBe("print");
+    const slipEffect = printed.effects.find((e) => e.type === "PRINT_SLIP");
+    expect(slipEffect?.type).toBe("PRINT_SLIP");
+    if (slipEffect?.type === "PRINT_SLIP") {
+      expect(slipEffect.slip.type).toBe("fd");
+      expect(slipEffect.slip.fdTenure).toBe("2 Years");
+    }
+  });
+
+  it("completes Address Change flow without storing raw address on the server ticket", () => {
+    let { state } = runEvents(createInitialState(), [
+      { type: "START" },
+      { type: "SELECT_LANGUAGE", lang: "en" },
+      { type: "SPEECH", input: "change address" },
+      { type: "SPEECH", input: "123456784521" },
+      { type: "SPEECH", input: "Savitri Devi" },
+      { type: "YES" },
+    ]);
+    expect(state.flowType).toBe("address");
+    expect(state.step).toBe("address");
+
+    ({ state } = runEvents(state, [
+      { type: "SET_ADDRESS", address: "14-2 Gandhi Nagar, Rampur 522001" },
+      { type: "YES" },
+    ]));
+    expect(state.step).toBe("summary");
+    expect(state.newAddress).toBe("14-2 GANDHI NAGAR, RAMPUR 522001");
+
+    const printed = transition(state, { type: "SUMMARY_PRINT" });
+    const slipEffect = printed.effects.find((e) => e.type === "PRINT_SLIP");
+    const ticketEffect = printed.effects.find((e) => e.type === "CREATE_TICKET");
+    if (slipEffect?.type === "PRINT_SLIP") {
+      expect(slipEffect.slip.type).toBe("address");
+      expect(slipEffect.slip.newAddress).toBe("14-2 GANDHI NAGAR, RAMPUR 522001");
+    }
+    if (ticketEffect?.type === "CREATE_TICKET") {
+      expect(ticketEffect.payload.type).toBe("address");
+      expect(ticketEffect.payload.amount).toBeUndefined();
+      expect(ticketEffect.payload.message).toBeUndefined();
+    }
+  });
 });

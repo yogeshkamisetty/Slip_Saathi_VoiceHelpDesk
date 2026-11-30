@@ -158,6 +158,10 @@ function resolveListenExpect(state: MachineState): {
       return { expect: state.pendingAmount !== null ? "yesno" : "amount" };
     case "notes":
       return { expect: "notes" };
+    case "fdTenure":
+      return { expect: "free" };
+    case "address":
+      return { expect: state.pendingAddress ? "yesno" : "free" };
     case "changeSelect":
       return { expect: "free" };
     default:
@@ -185,8 +189,10 @@ export default function App() {
   const [usedTestMode, setUsedTestMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showKeypadManual, setShowKeypadManual] = useState(false);
+  const [showAddressManual, setShowAddressManual] = useState(false);
   const [typedNameDraft, setTypedNameDraft] = useState("");
   const [typedAmountDraft, setTypedAmountDraft] = useState("");
+  const [typedAddressDraft, setTypedAddressDraft] = useState("");
   const [printSlipData, setPrintSlipData] = useState<SlipData | null>(null);
 
   const [previewMode, setPreviewMode] = useState<boolean>(isPreviewMode());
@@ -761,7 +767,8 @@ export default function App() {
     );
   }
 
-  const totalSteps = machineState.flowType === "deposit" ? 6 : 5;
+  const totalSteps =
+    machineState.flowType === "deposit" || machineState.flowType === "fd" ? 6 : 5;
   const displayedTranscript = liveTranscript || machineState.transcript;
   const displayedError = voiceErrorKey
     ? showMicAllowGuide
@@ -822,10 +829,43 @@ export default function App() {
             options={[
               { id: "deposit", label: t("choiceDeposit"), icon: "deposit" },
               { id: "withdraw", label: t("choiceWithdraw"), icon: "withdraw" },
+              { id: "fd", label: t("choiceFd"), icon: "fd" },
+              { id: "address", label: t("choiceAddress"), icon: "address" },
               { id: "other", label: t("choiceOther"), icon: "other" },
             ]}
             onChoose={(choice) => dispatch({ type: "CHOOSE_PURPOSE", choice })}
           />
+
+          <section
+            aria-label={t("comingSoonHeading")}
+            className="mx-auto mt-8 w-full max-w-5xl rounded-[20px] border-2 border-dashed border-[#CBD5E1] bg-white/70 p-5"
+          >
+            <p className="mb-3 flex items-center gap-2 text-[20px] font-bold text-[#4B5563]">
+              <Icon name="clock" size={22} className="shrink-0 text-[#0B3D91]" />
+              <span>{t("comingSoonHeading")}</span>
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                t("comingPassbook"),
+                t("comingNominee"),
+                t("comingCheque"),
+                t("comingKyc"),
+              ].map((serviceLabel) => (
+                <div
+                  key={serviceLabel}
+                  aria-disabled="true"
+                  className="flex flex-col justify-between gap-2 rounded-[16px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 opacity-80"
+                >
+                  <span className="text-[20px] font-bold leading-snug text-[#374151]">
+                    {serviceLabel}
+                  </span>
+                  <span className="inline-flex w-fit items-center rounded-full border border-[#F59E0B] bg-[#FEF3C7] px-3 py-0.5 text-[15px] font-bold text-[#92400E]">
+                    {t("comingSoon")}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
         </StepLayout>
       );
       break;
@@ -1124,6 +1164,110 @@ export default function App() {
       );
       break;
 
+    case "fdTenure":
+      activeScreen = (
+        <StepLayout {...stepLayoutCommon} step={5} icon="fd" question={currentQuestion}>
+          <div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              { value: "6 Months", label: t("fdTenure6m") },
+              { value: "1 Year", label: t("fdTenure1y") },
+              { value: "2 Years", label: t("fdTenure2y") },
+              { value: "3 Years", label: t("fdTenure3y") },
+              { value: "5 Years", label: t("fdTenure5y") },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => dispatch({ type: "SET_FD_TENURE", tenure: opt.value })}
+                className="kiosk-focus flex min-h-24 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-5 text-[26px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+              >
+                <Icon name="clock" size={28} className="shrink-0" />
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </StepLayout>
+      );
+      break;
+
+    case "address": {
+      const addressFormVisible = showAddressManual || showFallbackControls;
+      activeScreen = (
+        <StepLayout {...stepLayoutCommon} step={4} icon="address" question={currentQuestion}>
+          {machineState.pendingAddress ? (
+            <>
+              <div className="mx-auto max-w-3xl rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-8 text-center">
+                <p className="break-words text-[28px] font-black uppercase leading-snug text-[#0B3D91] md:text-[34px]">
+                  {machineState.pendingAddress}
+                </p>
+              </div>
+              <div className="mt-8">
+                <YesNoBar
+                  yesLabel={t("yes")}
+                  noLabel={t("no")}
+                  onYes={() => dispatch({ type: "YES" })}
+                  onNo={() => dispatch({ type: "NO" })}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="mx-auto max-w-2xl space-y-6">
+              <div className="flex flex-wrap justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={handleMicPress}
+                  className="kiosk-focus-on-primary flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-[#0B3D91] px-6 py-4 text-[20px] font-bold text-white hover:bg-[#082f70]"
+                >
+                  <Icon name="mic" size={28} />
+                  <span>{t("ui.mic.idle")}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-expanded={addressFormVisible}
+                  onClick={() => setShowAddressManual((prev) => !prev)}
+                  className="kiosk-focus flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-4 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+                >
+                  <Icon name="edit" size={26} />
+                  <span>{addressFormVisible ? t("hideAddressPad") : t("useAddressPad")}</span>
+                </button>
+              </div>
+
+              {addressFormVisible && (
+                <form
+                  className="flex flex-col gap-4 rounded-[20px] border-2 border-[#E5E7EB] bg-white p-6"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (typedAddressDraft.trim().length >= 4) {
+                      dispatch({ type: "SET_ADDRESS", address: typedAddressDraft.trim() });
+                      setTypedAddressDraft("");
+                    }
+                  }}
+                >
+                  <label className="text-[20px] font-bold text-[#111827]">
+                    {t("typeAddressFallback")}
+                    <textarea
+                      rows={3}
+                      value={typedAddressDraft}
+                      onChange={(e) => setTypedAddressDraft(e.target.value)}
+                      className="kiosk-focus mt-2 w-full rounded-[20px] border-2 border-[#0B3D91] p-4 text-[22px] font-bold uppercase"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="kiosk-focus-on-primary min-h-16 rounded-[20px] bg-[#0B3D91] px-6 py-3 text-[22px] font-bold text-white"
+                  >
+                    {t("confirmTypedAddress")}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </StepLayout>
+      );
+      break;
+    }
+
     case "summary":
       activeScreen = (
         <StepLayout
@@ -1146,13 +1290,21 @@ export default function App() {
       const changeOptions: {
         id: EditableStep;
         label: string;
-        icon: "deposit" | "withdraw" | "other";
+        icon: "deposit" | "withdraw" | "fd" | "address" | "other";
       }[] = [
         { id: "account", label: t("accountNumber"), icon: "other" },
         { id: "name", label: t("name"), icon: "other" },
-        { id: "amount", label: t("amount"), icon: "deposit" },
+        ...(machineState.flowType !== "address"
+          ? [{ id: "amount" as const, label: t("amount"), icon: "deposit" as const }]
+          : []),
         ...(machineState.flowType === "deposit"
           ? [{ id: "notes" as const, label: t("notes"), icon: "withdraw" as const }]
+          : []),
+        ...(machineState.flowType === "fd"
+          ? [{ id: "fdTenure" as const, label: t("fdTenure"), icon: "fd" as const }]
+          : []),
+        ...(machineState.flowType === "address"
+          ? [{ id: "address" as const, label: t("newAddress"), icon: "address" as const }]
           : []),
       ];
       activeScreen = (

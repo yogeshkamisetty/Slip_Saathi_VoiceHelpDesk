@@ -19,11 +19,17 @@ export function SummaryCard({ t, data, onPrint, onChange }: SummaryCardProps) {
   const typeValue =
     data.type === "deposit"
       ? translateLabel(t, "deposit", "Cash deposit")
-      : translateLabel(t, "withdraw", "Cash withdrawal");
+      : data.type === "withdraw"
+        ? translateLabel(t, "withdraw", "Cash withdrawal")
+        : data.type === "fd"
+          ? translateLabel(t, "fd", "Fixed Deposit (FD)")
+          : translateLabel(t, "address", "Address change");
   const accountLabel = translateLabel(t, "accountNumber", "Account number");
   const nameLabel = translateLabel(t, "name", "Customer name");
   const amountLabel = translateLabel(t, "amount", "Amount");
   const notesLabel = translateLabel(t, "notes", "Notes");
+  const fdTenureLabel = translateLabel(t, "fdTenure", "FD period");
+  const newAddressLabel = translateLabel(t, "newAddress", "New address");
   const printLabel = translateLabel(t, "print", "Print");
   const changeLabel = translateLabel(t, "change", "Change");
 
@@ -52,19 +58,37 @@ export function SummaryCard({ t, data, onPrint, onChange }: SummaryCardProps) {
           <dd className="break-words text-[26px] font-bold text-[#111827]">{data.name}</dd>
         </div>
 
-        <div className="grid gap-1 py-4 sm:grid-cols-[220px_1fr] sm:items-start sm:gap-4">
-          <dt className="text-[20px] font-semibold text-[#4B5563]">{amountLabel}</dt>
-          <dd>
-            <p className="break-words text-[30px] font-black leading-snug text-[#0B3D91]">
-              {formatIndianCurrency(data.amount)}
-            </p>
-            {data.amountWords && (
-              <p className="mt-1 break-words text-[20px] font-semibold leading-relaxed text-[#4B5563]">
-                {data.amountWords}
+        {data.type !== "address" && (
+          <div className="grid gap-1 py-4 sm:grid-cols-[220px_1fr] sm:items-start sm:gap-4">
+            <dt className="text-[20px] font-semibold text-[#4B5563]">{amountLabel}</dt>
+            <dd>
+              <p className="break-words text-[30px] font-black leading-snug text-[#0B3D91]">
+                {formatIndianCurrency(data.amount)}
               </p>
-            )}
-          </dd>
-        </div>
+              {data.amountWords && (
+                <p className="mt-1 break-words text-[20px] font-semibold leading-relaxed text-[#4B5563]">
+                  {data.amountWords}
+                </p>
+              )}
+            </dd>
+          </div>
+        )}
+
+        {data.type === "fd" && data.fdTenure && (
+          <div className="grid gap-1 py-4 sm:grid-cols-[220px_1fr] sm:items-center sm:gap-4">
+            <dt className="text-[20px] font-semibold text-[#4B5563]">{fdTenureLabel}</dt>
+            <dd className="break-words text-[26px] font-bold text-[#0B3D91]">{data.fdTenure}</dd>
+          </div>
+        )}
+
+        {data.type === "address" && data.newAddress && (
+          <div className="grid gap-1 py-4 sm:grid-cols-[220px_1fr] sm:items-start sm:gap-4">
+            <dt className="text-[20px] font-semibold text-[#4B5563]">{newAddressLabel}</dt>
+            <dd className="break-words text-[24px] font-bold leading-snug text-[#111827]">
+              {data.newAddress}
+            </dd>
+          </div>
+        )}
 
         {data.type === "deposit" && noteEntries.length > 0 && (
           <div className="grid gap-2 py-4 sm:grid-cols-[220px_1fr] sm:items-start sm:gap-4">

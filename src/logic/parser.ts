@@ -2,7 +2,7 @@ import rawLexicon from "../../seed/lexicon.json";
 import type { Lang, NoteDenomination, Notes } from "../types";
 
 export type RecognizerInput = string | string[];
-export type ParsedPurpose = "deposit" | "withdraw" | `help:${string}` | null;
+export type ParsedPurpose = "deposit" | "withdraw" | "fd" | "address" | `help:${string}` | null;
 export type ParsedYesNo = "yes" | "no" | null;
 export type ParsedCommand = "restart" | "back" | "repeat" | "staff" | null;
 
@@ -301,6 +301,8 @@ export function parseLanguage(input: RecognizerInput, lang: Lang = "en"): Lang |
 }
 
 export function parsePurpose(input: RecognizerInput, lang: Lang = "en"): ParsedPurpose {
+  const fdPhrases = flattenLangPhrases(rawLexicon.purpose.fd, lang);
+  const addressPhrases = flattenLangPhrases(rawLexicon.purpose.address, lang);
   const withdrawPhrases = flattenLangPhrases(rawLexicon.purpose.withdraw, lang);
   const depositPhrases = flattenLangPhrases(rawLexicon.purpose.deposit, lang);
 
@@ -308,7 +310,13 @@ export function parsePurpose(input: RecognizerInput, lang: Lang = "en"): ParsedP
     const tokens = tokenize(alt);
     if (tokens.length === 0) continue;
 
-    // Order required: withdraw, then deposit, then help
+    // Order required: fd & address before generic deposit, then withdraw, deposit, help
+    if (containsAnyPhrase(tokens, fdPhrases)) {
+      return "fd";
+    }
+    if (containsAnyPhrase(tokens, addressPhrases)) {
+      return "address";
+    }
     if (containsAnyPhrase(tokens, withdrawPhrases)) {
       return "withdraw";
     }
@@ -318,6 +326,47 @@ export function parsePurpose(input: RecognizerInput, lang: Lang = "en"): ParsedP
     for (const { category, phrases } of HELP_CATEGORIES) {
       if (containsAnyPhrase(tokens, phrases)) {
         return `help:${category}`;
+      }
+    }
+  }
+  return null;
+}
+
+const FD_TENURE_OPTIONS: { value: string; phrases: string[] }[] = [
+  {
+    value: "6 Months",
+    phrases: ["6 months", "six months", "6 month", "6 महीने", "छह महीने", "6 నెలలు", "ఆరు నెలలు"],
+  },
+  {
+    value: "1 Year",
+    phrases: ["1 year", "one year", "12 months", "1 साल", "एक साल", "1 సంవత్సరం", "ఒక సంవత్సరం"],
+  },
+  {
+    value: "2 Years",
+    phrases: ["2 years", "two years", "2 year", "2 साल", "दो साल", "2 సంవత్సరాలు", "రెండు సంవత్సరాలు"],
+  },
+  {
+    value: "3 Years",
+    phrases: ["3 years", "three years", "3 year", "3 साल", "तीन साल", "3 సంవత్సరాలు", "మూడు సంవత్సరాలు"],
+  },
+  {
+    value: "5 Years",
+    phrases: ["5 years", "five years", "5 year", "5 साल", "पांच साल", "5 సంవత్సరాలు", "ఐదు సంవత్సరాలు"],
+  },
+];
+
+const COMPILED_FD_TENURES = FD_TENURE_OPTIONS.map((opt) => ({
+  value: opt.value,
+  phrases: compilePhraseList(opt.phrases),
+}));
+
+export function parseFdTenure(input: RecognizerInput, _lang: Lang = "en"): string | null {
+  for (const alt of toAlternatives(input)) {
+    const tokens = tokenize(alt);
+    if (tokens.length === 0) continue;
+    for (const opt of COMPILED_FD_TENURES) {
+      if (containsAnyPhrase(tokens, opt.phrases)) {
+        return opt.value;
       }
     }
   }

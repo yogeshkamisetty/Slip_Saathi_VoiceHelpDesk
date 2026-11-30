@@ -7,7 +7,14 @@ export interface SlipPrintProps {
 
 export function SlipPrint({ data }: SlipPrintProps) {
   const cleanAccount = data.accountNumber.replace(/\s+/g, "");
-  const slipTitle = data.type === "deposit" ? "CASH DEPOSIT SLIP" : "CASH WITHDRAWAL SLIP";
+  const slipTitle =
+    data.type === "deposit"
+      ? "CASH DEPOSIT SLIP"
+      : data.type === "withdraw"
+        ? "CASH WITHDRAWAL SLIP"
+        : data.type === "fd"
+          ? "FIXED DEPOSIT (FD) APPLICATION FORM"
+          : "ADDRESS CHANGE REQUEST FORM";
   const denominations = getOrderedDenominations(data.notes);
   const upperName = data.name.toUpperCase();
 
@@ -56,15 +63,31 @@ export function SlipPrint({ data }: SlipPrintProps) {
         </div>
       )}
 
-      <div className="mt-3 space-y-1.5 text-[20px]">
-        <p>
-          <strong>Amount (in figures):</strong>{" "}
-          <span className="font-black">{formatIndianCurrency(data.amount)}</span>
-        </p>
-        <p className="break-words">
-          <strong>Amount (in words):</strong> {data.amountWords}
-        </p>
-      </div>
+      {data.type !== "address" && (
+        <div className="mt-3 space-y-1.5 text-[20px]">
+          <p>
+            <strong>Amount (in figures):</strong>{" "}
+            <span className="font-black">{formatIndianCurrency(data.amount)}</span>
+          </p>
+          <p className="break-words">
+            <strong>Amount (in words):</strong> {data.amountWords}
+          </p>
+        </div>
+      )}
+
+      {data.type === "fd" && data.fdTenure && (
+        <div className="mt-3 border border-black px-3 py-2 text-[20px]">
+          <strong>Fixed Deposit Tenure / Period:</strong>{" "}
+          <span className="font-black uppercase">{data.fdTenure}</span>
+        </div>
+      )}
+
+      {data.type === "address" && data.newAddress && (
+        <div className="mt-3 border-2 border-black px-3 py-2.5 text-[20px]">
+          <p className="font-bold">Requested New Communication Address:</p>
+          <p className="mt-1 break-words font-black uppercase">{data.newAddress}</p>
+        </div>
+      )}
 
       {data.type === "deposit" && (
         <table className="mt-3 w-full border-collapse text-[20px]">
@@ -120,7 +143,16 @@ export function SlipPrint({ data }: SlipPrintProps) {
             <strong>Account:</strong> {maskAccountNumber(data.accountNumber)}
           </span>
           <span>
-            <strong>Amount:</strong> {formatIndianCurrency(data.amount)}
+            {data.type === "address" ? (
+              <>
+                <strong>Request:</strong> Address Change
+              </>
+            ) : (
+              <>
+                <strong>Amount:</strong> {formatIndianCurrency(data.amount)}
+                {data.type === "fd" && data.fdTenure ? ` (${data.fdTenure})` : ""}
+              </>
+            )}
           </span>
         </div>
         <div className="mt-1 flex flex-wrap justify-between gap-2">

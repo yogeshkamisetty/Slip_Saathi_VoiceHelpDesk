@@ -18,6 +18,8 @@ export function getStepSamples(state: MachineState): TestModeSample[] {
       en: [
         { label: "Deposit money", text: "I want to deposit money" },
         { label: "Withdraw money", text: "I need to withdraw cash" },
+        { label: "Fixed Deposit (FD)", text: "I want a fixed deposit form" },
+        { label: "Address change", text: "I need to change address" },
         { label: "Pension help", text: "I need help with pension" },
       ],
       hi: [
@@ -26,11 +28,15 @@ export function getStepSamples(state: MachineState): TestModeSample[] {
           text: "mujhe paise jama karne hain",
         },
         { label: "पैसे निकालने हैं", text: "मुझे पैसे निकालने हैं" },
+        { label: "फिक्स्ड डिपॉजिट (FD)", text: "फिक्स्ड डिपॉजिट फॉर्म" },
+        { label: "पता बदलना है", text: "पता बदलना है" },
         { label: "पासबुक अपडेट", text: "पासबुक अपडेट करानी है" },
       ],
       te: [
         { label: "డబ్బు జమ చేయాలి", text: "నాకు డబ్బు జమ చేయాలి" },
         { label: "డబ్బు తీసుకోవాలి", text: "డబ్బు తీసుకోవాలి" },
+        { label: "ఫిక్స్‌డ్ డిపాజిట్ (FD)", text: "ఫిక్స్డ్ డిపాజిట్ ఫారమ్" },
+        { label: "చిరునామా మార్పు", text: "చిరునామా మార్చాలి" },
         { label: "పెన్షన్ సహాయం", text: "పెన్షన్ సహాయం కావాలి" },
       ],
       ta: [
@@ -161,6 +167,41 @@ export function getStepSamples(state: MachineState): TestModeSample[] {
     return byLang[lang];
   }
 
+  if (step === "fdTenure") {
+    const byLang: Record<Lang, TestModeSample[]> = {
+      en: [
+        { label: "1 Year", text: "1 year" },
+        { label: "2 Years", text: "2 years" },
+        { label: "5 Years", text: "5 years" },
+      ],
+      hi: [
+        { label: "1 साल", text: "1 साल" },
+        { label: "2 साल", text: "2 साल" },
+        { label: "5 साल", text: "5 साल" },
+      ],
+      te: [
+        { label: "1 సంవత్సరం", text: "1 సంవత్సరం" },
+        { label: "2 సంవత్సరాలు", text: "2 సంవత్సరాలు" },
+        { label: "5 సంవత్సరాలు", text: "5 సంవత్సరాలు" },
+      ],
+      ta: [
+        { label: "1 Year", text: "1 year" },
+        { label: "3 Years", text: "3 years" },
+      ],
+    };
+    return byLang[lang];
+  }
+
+  if (step === "address") {
+    if (state.pendingAddress) {
+      return getYesNoSamples(lang);
+    }
+    return [
+      { label: "14-2 Gandhi Nagar, Rampur 522001", text: "14-2 Gandhi Nagar, Rampur 522001" },
+      { label: "H.No 8-45 Main Road, Vijayawada 520001", text: "H.No 8-45 Main Road, Vijayawada 520001" },
+    ];
+  }
+
   if (step === "summary" || step === "helpConfirm" || step === "passbookConfirm") {
     return getYesNoSamples(lang);
   }
@@ -169,8 +210,10 @@ export function getStepSamples(state: MachineState): TestModeSample[] {
     return [
       { label: "Account", text: "account" },
       { label: "Name", text: "name" },
-      { label: "Amount", text: "amount" },
+      ...(state.flowType !== "address" ? [{ label: "Amount", text: "amount" }] : []),
       ...(state.flowType === "deposit" ? [{ label: "Notes", text: "notes" }] : []),
+      ...(state.flowType === "fd" ? [{ label: "FD Period", text: "tenure" }] : []),
+      ...(state.flowType === "address" ? [{ label: "Address", text: "address" }] : []),
     ];
   }
 

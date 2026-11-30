@@ -355,5 +355,30 @@ describe("Slip Saathi backend API", () => {
       expect(speakCached.status).toBe(200);
       expect(createMock.mock.calls.length).toBe(callsBeforeCached);
     });
+
+    it("accepts fd and address ticket types on /api/tickets", async () => {
+      const app = createApp({ STAFF_PASSCODE: "demo123" }, { silentLogs: true });
+
+      const fdRes = await request(app).post("/api/tickets").send({
+        branchCode: "GSB-0142",
+        type: "fd",
+        helpCategory: "2 Years",
+        message: "FD Tenure: 2 Years",
+        maskedAccount: "XXXX XXXX 4521",
+        name: "SAVITRI DEVI",
+        amount: 50000,
+        lang: "te",
+      });
+      expect(fdRes.status).toBe(201);
+
+      const addrRes = await request(app).post("/api/tickets").send({
+        branchCode: "GSB-0142",
+        type: "address",
+        maskedAccount: "XXXX XXXX 4521",
+        name: "SAVITRI DEVI",
+        lang: "en",
+      });
+      expect(addrRes.status).toBe(201);
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { Icon } from "./Icon";
 
-export type ChoiceIconType = "deposit" | "withdraw" | "other";
+export type ChoiceIconType = "deposit" | "withdraw" | "fd" | "address" | "other";
 
 export interface ChoiceOption<T extends string = string> {
   id: T;
@@ -17,8 +17,9 @@ export function ChoiceButtons<T extends string = string>({
   options,
   onChoose,
 }: ChoiceButtonsProps<T>) {
+  const gridCols = options.length <= 3 ? "md:grid-cols-3" : "md:grid-cols-2 lg:grid-cols-3";
   return (
-    <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
+    <div className={`mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 ${gridCols} md:gap-6`}>
       {options.map((option) => (
         <button
           key={option.id}

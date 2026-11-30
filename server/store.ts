@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 export type TicketLang = "en" | "hi" | "te" | "ta";
-export type TicketType = "deposit" | "withdraw" | "help";
+export type TicketType = "deposit" | "withdraw" | "fd" | "address" | "help";
 export type TicketStatus = "waiting" | "served";
 export type MetricEventType = "completed" | "abandoned" | "staff_called";
 export type MetricMode = "voice" | "test";
