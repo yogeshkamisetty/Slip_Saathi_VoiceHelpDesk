@@ -1,39 +1,45 @@
 # Deploying Slip Saathi Live
 
-Slip Saathi packages **both** the React frontend (`dist/`) and the Express 5 API (`dist-server/index.js`) into a single production Docker image (`Dockerfile`).
+Slip Saathi packages **both** the React frontend (`dist/`) and the Java 21 Spring Boot 3.4 backend (`app.jar`, with embedded static assets under `classpath:/static`) into a single production Docker image ([`Dockerfile`](../Dockerfile)).
 
-> **Important architecture note (why a single always-on container matters):**
-> The backend keeps tickets (`A-001`, `A-002`, 2-hour expiry), daily metrics, and the 200-entry TTS cache **in memory** with no external database. Also, Chrome's Web Speech API requires **HTTPS** (`window.isSecureContext === true`) on mobile phones. Deploying the Docker image as a **single container behind HTTPS** is the cleanest, fastest, and most reliable way to go live.
+> **Architecture note:**
+> Tickets, accounts, OTP challenges, ledger entries, and audit logs are persisted in PostgreSQL via Flyway migrations (`V1`–`V4`). Chrome's Web Speech API requires **HTTPS** (`window.isSecureContext === true`) on mobile and desktop browsers, so deploy behind HTTPS in production and set `COOKIE_SECURE=true`.
 
 ---
 
-## Option 1 (Best): Single Docker Image on Render / Google Cloud Run / Railway / Fly.io
+## Option 1: Local / Branch Server with Docker Compose (PostgreSQL 16 + Spring Boot)
 
-One URL serves both the kiosk (`/`), staff desk (`/staff`), voice lab (`/lab`), and backend API (`/api/*`) over automatic HTTPS with zero CORS setup.
+```bash
+JWT_SECRET="replace-with-a-random-32-plus-character-secret" docker compose up -d --build
+curl http://localhost:8081/api/health
+```
 
-### A. Render (easiest 1-click via `render.yaml`)
+- **Customer Kiosk:** `http://localhost:8081/`
+- **Staff / Manager Login (`/admin` & `/staff`):** `http://localhost:8081/admin`
+
+To seed the 5 demo staff accounts on an empty database, set `SEED_DEMO_DATA=true` along with `SEED_ADMIN_PASSWORD`, `SEED_SUBMGR1_PASSWORD`, `SEED_SUBMGR2_PASSWORD`, `SEED_OFFICER1_PASSWORD`, and `SEED_OFFICER2_PASSWORD`.
+
+---
+
+## Option 2: Render (via `render.yaml`)
+
 1. Push this repository to GitHub.
-2. In Render Dashboard → **New +** → **Blueprint** → select the repo (`render.yaml` is detected automatically).
-3. Set `STAFF_PASSCODE` (and optional `GEMINI_API_KEY` for passbook scanning + cloud TTS).
-4. Deploy. Open `https://<your-app>.onrender.com` and `https://<your-app>.onrender.com/staff`.
+2. In the Render Dashboard, choose **New +** → **Blueprint** and select this repository (`render.yaml` configures `PORT=8081`, auto-generated `JWT_SECRET`, and `SMS_MODE=demo`).
+3. Configure your managed PostgreSQL `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` environment variables (and set `COOKIE_SECURE=true`).
+4. Optionally set `GEMINI_API_KEY` to enable passbook OCR (`/api/passbook`) and cloud TTS (`/api/speak`).
 
-### B. Google Cloud Run (ideal for India via `asia-south1` Mumbai)
-```bash
-gcloud run deploy slip-saathi \
-  --source . \
-  --region asia-south1 \
-  --allow-unauthenticated \
-  --max-instances 1 \
-  --min-instances 1 \
-  --set-env-vars "STAFF_PASSCODE=your-strong-passcode,GEMINI_MODEL=gemini-3.8-flash,GEMINI_TTS_MODEL=gemini-3.8-flash-tts"
-```
-*(Add `GEMINI_API_KEY=...` via Secret Manager or `--set-env-vars` when enabling passbook OCR & cloud TTS. Keeping `--max-instances 1` ensures all kiosks and `/staff` share the same in-memory ticket queue.)*
+---
 
-### C. Local / Branch Server with Docker Compose
+## Option 3: Local Development Without Docker (H2 Profile)
+
 ```bash
-STAFF_PASSCODE=your-passcode GEMINI_API_KEY=your-key docker compose up -d --build
-curl http://localhost:3000/api/health
+npm install
+npm run build
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=h2
 ```
+
+For Vite hot-reload on `:8443` proxied to `:8081`, run `npm run dev` in the repository root while Spring Boot runs on `:8081`.
 
 ---
 
@@ -41,10 +47,18 @@ curl http://localhost:3000/api/health
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` | `3000` | HTTP port bound on `0.0.0.0` |
-| `STAFF_PASSCODE` | `demo123` | Passcode for `/staff` login (`X-Staff-Passcode`); **change in production** |
+| `PORT` | `8081` | HTTP port bound by Spring Boot |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/slipsaathi` | PostgreSQL JDBC URL |
+| `SPRING_DATASOURCE_USERNAME` | `slipsaathi` | PostgreSQL username |
+| `SPRING_DATASOURCE_PASSWORD` | `slipsaathi_secret` | PostgreSQL password (override in production) |
+| `JWT_SECRET` | *(required)* | HMAC signing secret (minimum 32 characters; required outside `h2` and `test` profiles) |
+| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS so session cookies are marked `Secure` |
+| `SMS_MODE` | `demo` | `demo` exposes `/api/demo/sms` to logged-in staff for simulated SMS viewing |
+| `SEED_DEMO_DATA` | `false` | Set `true` only to seed the 5 demo staff accounts using `SEED_*_PASSWORD` env vars |
+| `HIGH_VALUE_THRESHOLD` | `50000` | Withdrawal threshold above which manager/sub-manager approval is required |
+| `DAILY_WITHDRAWAL_LIMIT` | `100000` | Per-account daily withdrawal limit |
 | `GEMINI_API_KEY` | `""` | Optional; enables `/api/passbook` and `/api/speak` when set |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model for passbook OCR |
-| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-tts` | Gemini model for Kore TTS |
-| `CORS_ORIGIN` | `""` | Optional comma-separated allowed origins when frontend is on a different domain |
-| `VITE_API_BASE_URL` | `""` | Optional build-time backend origin for split frontend deploys |
+| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-tts` | Gemini model for TTS |
+| `CORS_ORIGIN` | `""` | Optional comma-separated allowed origins when frontend is hosted separately |
+| `VITE_API_BASE_URL` | `""` | Optional build-time API origin for split frontend deploys |
