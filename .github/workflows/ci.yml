@@ -36,6 +36,8 @@ jobs:
         run: mvn test -B
 
       - name: Start PostgreSQL & Spring Boot container with Docker Compose
+        env:
+          JWT_SECRET: ci-test-jwt-signing-secret-minimum-32-chars
         run: docker compose up -d --build
 
       - name: Verify running Java banking service
