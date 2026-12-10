@@ -208,7 +208,7 @@ public class TransactionService {
    */
   @Transactional
   public TicketViewDto serveTicket(String ticketId, StaffPrincipal actor) {
-    TransactionTicket ticket = ticketRepo.findById(ticketId)
+    TransactionTicket ticket = ticketRepo.findByIdForUpdate(ticketId)
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Ticket not found."));
 
     if (!onboardingService.canActorAccessBranch(actor, ticket.getBranchCode())) {

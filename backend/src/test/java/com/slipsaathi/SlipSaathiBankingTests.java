@@ -14,6 +14,11 @@ import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -24,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -38,6 +44,7 @@ class SlipSaathiBankingTests {
   @Autowired private SmsNotificationRepository smsRepo;
   @Autowired private LedgerEntryRepository ledgerRepo;
   @Autowired private TransactionTicketRepository ticketRepo;
+  @Autowired private TransactionTemplate transactionTemplate;
 
   private Cookie loginAs(String username, String password) throws Exception {
     return loginAsFromIp(username, password, "127.0.0.1");
@@ -436,6 +443,58 @@ class SlipSaathiBankingTests {
             })
             .cookie(officer))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void concurrentServeRequestsForSameTicketDebitOnlyOnce() throws Exception {
+    String clientIp = "10.0.1.4";
+    BankAccount sita = accountRepo.findByAccountNumber("123456784408").orElseThrow();
+    BigDecimal initialBalance = sita.getBalance(); // 64,000.00
+    Cookie subMgr2 = loginAsFromIp("submgr.office2", "SubMgr2@123", clientIp);
+
+    String ticketId = createWithdrawalTicket(sita, "GSB-0143", 10000, "te", clientIp);
+    int ledgerCountBefore = ledgerRepo.findTop20ByAccountIdOrderByCreatedAtDesc(sita.getId()).size();
+
+    CountDownLatch threadsEntered = new CountDownLatch(2);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<Integer>> futures = new java.util.ArrayList<>();
+      transactionTemplate.executeWithoutResult(_status -> {
+        accountRepo.findByIdForUpdate(sita.getId()).orElseThrow();
+        for (int i = 0; i < 2; i++) {
+          futures.add(pool.submit(() -> {
+            threadsEntered.countDown();
+            return mockMvc.perform(post("/api/staff/tickets/" + ticketId + "/serve")
+                    .with(req -> {
+                      req.setRemoteAddr(clientIp);
+                      return req;
+                    })
+                    .cookie(subMgr2))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+          }));
+        }
+        try {
+          assertThat(threadsEntered.await(5, TimeUnit.SECONDS)).isTrue();
+          Thread.sleep(150);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException(e);
+        }
+      });
+
+      for (Future<Integer> future : futures) {
+        assertThat(future.get(5, TimeUnit.SECONDS)).isEqualTo(200);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+
+    BankAccount reloaded = accountRepo.findById(sita.getId()).orElseThrow();
+    assertThat(reloaded.getBalance()).isEqualByComparingTo(initialBalance.subtract(new BigDecimal("10000")));
+    assertThat(ledgerRepo.findTop20ByAccountIdOrderByCreatedAtDesc(sita.getId()))
+        .hasSize(ledgerCountBefore + 1);
   }
 
   @Test

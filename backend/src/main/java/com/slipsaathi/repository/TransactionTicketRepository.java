@@ -1,10 +1,12 @@
 package com.slipsaathi.repository;
 
 import com.slipsaathi.domain.TransactionTicket;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -23,4 +25,8 @@ public interface TransactionTicketRepository extends JpaRepository<TransactionTi
   List<TransactionTicket> findActiveByBranchOrdered(
       @Param("now") Instant now,
       @Param("branchCode") String branchCode);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT t FROM TransactionTicket t WHERE t.id = :id")
+  Optional<TransactionTicket> findByIdForUpdate(@Param("id") String id);
 }
