@@ -17,6 +17,40 @@ export type Notes = Partial<Record<NoteDenomination, number>>;
 
 export type TFn = (key: string, params?: Record<string, string | number>) => string;
 
+export type StaffRole = "ADMIN" | "SUB_MANAGER" | "OFFICER";
+
+export interface StaffSession {
+  username: string;
+  fullName: string;
+  role: StaffRole;
+  zoneCode: string;
+}
+
+export interface BankBranch {
+  code: string;
+  name: string;
+  branchName: string;
+  city: string;
+  ifscPrefix: string;
+  zoneCode: string;
+  accountLength: number;
+}
+
+export interface CustomerSession {
+  accountId: number;
+  bankCode: string;
+  bankName: string;
+  branchName: string;
+  maskedAccount: string;
+  maskedName: string;
+  maskedMobile: string;
+  status: string;
+  kycStatus: string;
+  preferredLang: string;
+  verifiedHolderName?: string;
+  availableBalance?: number;
+}
+
 export interface SlipData {
   type: FlowType;
   bankName: string;
@@ -37,15 +71,21 @@ export interface SlipData {
 export interface Ticket {
   id: string;
   token: string;
+  branchCode?: string;
+  zoneCode?: string;
   type: FlowType | "help";
+  priority?: "HIGH" | "MEDIUM" | "STANDARD";
   helpCategory?: string;
   message?: string;
   maskedAccount?: string;
   name?: string;
   amount?: number;
+  fdTenure?: string;
   lang: Lang;
   createdAt: string;
-  status: "waiting" | "served";
+  status: string;
+  otpVerified?: boolean;
+  handledBy?: string;
 }
 
 export interface BranchSettings {

@@ -1,13 +1,40 @@
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: slipsaathi
+      POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME:-slipsaathi}
+      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-slipsaathi_secret}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SPRING_DATASOURCE_USERNAME:-slipsaathi} -d slipsaathi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   app:
     build: .
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
-    - "3000:3000"
+      - "8081:8081"
     environment:
-      PORT: "3000"
+      PORT: "8081"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/slipsaathi
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-slipsaathi}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-slipsaathi_secret}
+      JWT_SECRET: ${JWT_SECRET:-SlipSaathiDevBankJwtSigningKeyMin32Bytes2026!}
+      SMS_MODE: ${SMS_MODE:-demo}
+      HIGH_VALUE_THRESHOLD: ${HIGH_VALUE_THRESHOLD:-50000}
+      DAILY_WITHDRAWAL_LIMIT: ${DAILY_WITHDRAWAL_LIMIT:-100000}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_TTS_MODEL: ${GEMINI_TTS_MODEL:-gemini-3.8-flash-tts}
-      STAFF_PASSCODE: ${STAFF_PASSCODE:-demo123}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+
+volumes:
+  pgdata:

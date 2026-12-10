@@ -3,29 +3,34 @@ import {
   ApiHttpError,
   createTicket,
   getHealth,
-  getMetrics,
-  getTickets,
+  getStaffSession,
   isPreviewMode,
+  listBranches,
+  loginStaff,
+  lookupCustomer,
   postMetrics,
   readPassbook,
   retryHealth,
-  serveTicket,
   subscribePreviewMode,
+  type OtpVerifyResponse,
 } from "./api";
 import {
   AccountProgress,
+  AdminStaffPortal,
   AmountDisplay,
   ChoiceButtons,
+  DemoSmsDrawer,
   DemoSwitcher,
   Icon,
   Keypad,
   LanguageScreen,
+  NewAccountForm,
   NotesEditor,
+  OtpVerificationModal,
   PassbookCapture,
   SafetyBanner,
   SettingsDialog,
   SlipPrint,
-  StaffDashboard,
   StaffLogin,
   StartScreen,
   StepLayout,
@@ -48,7 +53,7 @@ import {
   type MachineEvent,
   type MachineState,
 } from "./logic/machine";
-import type { RecognizerInput } from "./logic/parser";
+import { parseYesNo, type RecognizerInput } from "./logic/parser";
 import { getStepSamples } from "./logic/samples";
 import { formatINR } from "./logic/words";
 import {
@@ -59,10 +64,16 @@ import {
   type SpeechRecognitionEngine,
 } from "./speech/input";
 import { createVoiceOutput, type VoiceOutputController } from "./speech/output";
-import type { BranchSettings, MicState, SlipData, Ticket } from "./types";
+import type {
+  BankBranch,
+  BranchSettings,
+  CustomerSession,
+  MicState,
+  SlipData,
+  StaffSession,
+} from "./types";
 import { maskAccountNumber } from "./utils/format";
 import {
-  playNewTicketChime,
   renderSamplePassbookToJpegBase64,
   resizePassbookBlobToJpegBase64,
 } from "./utils/passbookImage";
@@ -121,12 +132,12 @@ function saveBranchSettings(settings: BranchSettings): void {
   }
 }
 
-type AppViewMode = "kiosk" | "staff" | "lab" | "video" | "demo";
+type AppViewMode = "kiosk" | "admin" | "lab" | "video" | "demo";
 
 function resolvePathView(): AppViewMode {
   if (typeof window === "undefined") return "kiosk";
   const pathname = window.location.pathname;
-  if (pathname === "/staff") return "staff";
+  if (pathname === "/admin" || pathname === "/staff" || pathname === "/login") return "admin";
   if (pathname === "/lab") return "lab";
   return "kiosk";
 }
@@ -196,19 +207,27 @@ export default function App() {
   const [printSlipData, setPrintSlipData] = useState<SlipData | null>(null);
 
   const [previewMode, setPreviewMode] = useState<boolean>(isPreviewMode());
+  const [demoSmsMode, setDemoSmsMode] = useState<boolean>(false);
+  const [smsDrawerOpen, setSmsDrawerOpen] = useState<boolean>(false);
+  const [smsFilterMobile, setSmsFilterMobile] = useState<string | undefined>();
 
-  // Staff route (/staff) state & 3s polling
-  const [staffAuthenticated, setStaffAuthenticated] = useState(false);
-  const [staffPasscode, setStaffPasscode] = useState("");
+  // Banking & Customer Lookup / Onboarding / OTP state
+  const [branches, setBranches] = useState<BankBranch[]>([]);
+  const [customerSession, setCustomerSession] = useState<CustomerSession | null>(null);
+  const [lookupInput, setLookupInput] = useState("");
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupError, setLookupError] = useState<string | undefined>();
+  const [registerMode, setRegisterMode] = useState(false);
+
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [txErrorBanner, setTxErrorBanner] = useState<string | undefined>();
+  const pendingOtpTokenRef = useRef<string | undefined>(undefined);
+  const pendingAccountIdRef = useRef<number | undefined>(undefined);
+
+  // Unified Personnel Portal (/admin & /staff) JWT session state
+  const [staffSession, setStaffSession] = useState<StaffSession | null>(null);
   const [staffLoginError, setStaffLoginError] = useState<string | undefined>();
-  const [staffTickets, setStaffTickets] = useState<Ticket[]>([]);
-  const [staffStats, setStaffStats] = useState({
-    slipsToday: 0,
-    avgSeconds: 0,
-    retries: 0,
-    staffCalls: 0,
-  });
-  const seenWaitingIdsRef = useRef<Set<string> | null>(null);
+  const [staffLoginBusy, setStaffLoginBusy] = useState(false);
 
   const sessionStartMsRef = useRef<number>(Date.now());
   const lastActivityMsRef = useRef<number>(Date.now());
@@ -259,8 +278,8 @@ export default function App() {
     voiceOutputRef.current?.stop();
     if (typeof window !== "undefined") {
       const targetPath =
-        nextView === "staff"
-          ? "/staff"
+        nextView === "admin"
+          ? "/admin"
           : nextView === "lab"
             ? "/lab"
             : nextView === "video"
@@ -292,8 +311,17 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = subscribePreviewMode(setPreviewMode);
-    void getHealth().then(() => {
+    void getHealth().then((h) => {
       setPreviewMode(isPreviewMode());
+      setDemoSmsMode(h.demoSmsMode === "demo");
+    });
+    void listBranches()
+      .then((list) => {
+        if (list.length > 0) setBranches(list);
+      })
+      .catch(() => {});
+    void getStaffSession().then((sess) => {
+      if (sess) setStaffSession(sess);
     });
 
     const engine = speechEngineRef.current;
@@ -323,6 +351,20 @@ export default function App() {
   }, []);
 
   const handleSpeechInput = useCallback((input: RecognizerInput) => {
+    const snap = stateRef.current;
+    if (
+      snap.step === "summary" &&
+      !isPreviewMode() &&
+      parseYesNo(input, snap.lang) === "yes" &&
+      (snap.flowType === "withdraw" ||
+        ((snap.flowType === "fd" || snap.flowType === "address") &&
+          pendingAccountIdRef.current !== undefined)) &&
+      !pendingOtpTokenRef.current
+    ) {
+      setMicState("idle");
+      setOtpModalOpen(true);
+      return;
+    }
     setMicState("processing");
     dispatchRef.current({ type: "SPEECH", input });
   }, []);
@@ -429,10 +471,30 @@ export default function App() {
           let createdToken: string | undefined;
           if (ticketEffect && ticketEffect.type === "CREATE_TICKET") {
             try {
-              const res = await createTicket(ticketEffect.payload);
+              const idemKey =
+                typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                  ? crypto.randomUUID()
+                  : `${Date.now()}-${Math.random()}`;
+              const otpTok = pendingOtpTokenRef.current;
+              const accId = pendingAccountIdRef.current ?? customerSession?.accountId;
+              pendingOtpTokenRef.current = undefined;
+              const res = await createTicket(
+                {
+                  ...ticketEffect.payload,
+                  accountId: accId,
+                  otpVerificationToken: otpTok,
+                  fdTenure: printEffect.slip.fdTenure,
+                  newAddress: printEffect.slip.newAddress,
+                },
+                idemKey,
+              );
               createdToken = res.token;
-            } catch {
+              setTxErrorBanner(undefined);
+            } catch (err) {
               createdToken = undefined;
+              if (err instanceof ApiHttpError) {
+                setTxErrorBanner(err.serverMessage || err.code);
+              }
             }
           }
 
@@ -509,12 +571,23 @@ export default function App() {
         setUsedTestMode(false);
         setForceFallbackButtons(false);
         setShowKeypadManual(false);
+        setShowAddressManual(false);
         setTypedNameDraft("");
         setTypedAmountDraft("");
+        setTypedAddressDraft("");
         setVoiceErrorKey(undefined);
         setPrintSlipData(null);
+        setCustomerSession(null);
+        setLookupInput("");
+        setLookupError(undefined);
+        setRegisterMode(false);
+        setOtpModalOpen(false);
+        setTxErrorBanner(undefined);
+        pendingOtpTokenRef.current = undefined;
+        pendingAccountIdRef.current = undefined;
       } else {
         setVoiceErrorKey(undefined);
+        setTxErrorBanner(undefined);
       }
 
       const prev = stateRef.current;
@@ -599,6 +672,15 @@ export default function App() {
       try {
         const imageBase64 = await getJpegBase64();
         const scanned = await readPassbook(imageBase64, "image/jpeg");
+        if (!isPreviewMode() && scanned.accountNumber) {
+          try {
+            const matched = await lookupCustomer(scanned.accountNumber);
+            setCustomerSession(matched);
+            pendingAccountIdRef.current = matched.accountId;
+          } catch {
+            // Allow passbook scan to proceed even if account isn't in seeded DB
+          }
+        }
         dispatch({
           type: "PASSBOOK_RESULT",
           accountNumber: scanned.accountNumber,
@@ -618,59 +700,6 @@ export default function App() {
     },
     [dispatch],
   );
-
-  const fetchStaffDeskSnapshot = useCallback(
-    async (passcodeToUse: string, branchCode: string, announceNew: boolean) => {
-      const [ticketRes, metricRes] = await Promise.all([
-        getTickets(branchCode, passcodeToUse),
-        getMetrics(passcodeToUse),
-      ]);
-      const waitingIds = new Set(
-        ticketRes.tickets.filter((tk) => tk.status === "waiting").map((tk) => tk.id),
-      );
-
-      if (announceNew && seenWaitingIdsRef.current) {
-        let hasNewTicket = false;
-        for (const id of waitingIds) {
-          if (!seenWaitingIdsRef.current.has(id)) {
-            hasNewTicket = true;
-            break;
-          }
-        }
-        if (hasNewTicket) {
-          playNewTicketChime();
-        }
-      }
-      seenWaitingIdsRef.current = waitingIds;
-
-      setStaffTickets(ticketRes.tickets);
-      setStaffStats({
-        slipsToday: metricRes.slipsToday,
-        avgSeconds: metricRes.avgSeconds,
-        retries: metricRes.retries,
-        staffCalls: metricRes.staffCalls,
-      });
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (appView !== "staff" || !staffAuthenticated || !staffPasscode) {
-      return undefined;
-    }
-    let inFlight = false;
-    const pollId = window.setInterval(() => {
-      if (inFlight) return;
-      inFlight = true;
-      void fetchStaffDeskSnapshot(staffPasscode, stateRef.current.branch.branchCode, true)
-        .catch(() => {})
-        .finally(() => {
-          inFlight = false;
-        });
-    }, 3_000);
-
-    return () => window.clearInterval(pollId);
-  }, [appView, fetchStaffDeskSnapshot, staffAuthenticated, staffPasscode]);
 
   // Unlinked engineering /lab page
   if (appView === "lab") {
@@ -719,50 +748,57 @@ export default function App() {
     );
   }
 
-  if (appView === "staff") {
+  if (appView === "admin") {
     return (
       <div className="relative min-h-screen">
-        <div className="fixed right-3 bottom-3 z-50 flex gap-2 print:hidden">
-          <button
-            type="button"
-            onClick={() => navigateView("kiosk")}
-            className="kiosk-focus min-h-16 rounded-[20px] border-2 border-[#0B3D91] bg-white px-5 py-3 text-[20px] font-bold text-[#0B3D91] shadow-md"
-          >
-            {t("kioskDeskBtn")}
-          </button>
-        </div>
-        {!staffAuthenticated ? (
-          <StaffLogin
-            error={staffLoginError}
-            onSubmit={(code) => {
-              void (async () => {
-                try {
-                  await fetchStaffDeskSnapshot(code, machineState.branch.branchCode, false);
-                  setStaffPasscode(code);
-                  setStaffLoginError(undefined);
-                  setStaffAuthenticated(true);
-                } catch (err) {
-                  if (err instanceof ApiHttpError && err.status === 401) {
-                    setStaffLoginError("Incorrect passcode. Default demo passcode: demo123");
-                  } else {
-                    setStaffLoginError("Unable to reach staff desk service.");
-                  }
-                }
-              })();
-            }}
-          />
+        {!staffSession ? (
+          <>
+            <div className="fixed top-4 left-4 z-50 print:hidden">
+              <button
+                type="button"
+                onClick={() => navigateView("kiosk")}
+                className="kiosk-focus min-h-14 rounded-[18px] border-2 border-[#0B3D91] bg-white px-5 py-2.5 text-[18px] font-bold text-[#0B3D91] shadow-md"
+              >
+                ← {t("kioskDeskBtn")}
+              </button>
+            </div>
+            <StaffLogin
+              error={staffLoginError}
+              busy={staffLoginBusy}
+              onSubmit={(username, password) => {
+                setStaffLoginBusy(true);
+                setStaffLoginError(undefined);
+                void loginStaff(username, password)
+                  .then((session) => {
+                    setStaffSession(session);
+                  })
+                  .catch((err) => {
+                    if (err instanceof ApiHttpError) {
+                      setStaffLoginError(err.serverMessage || err.code);
+                    } else {
+                      setStaffLoginError("Unable to reach Java banking server.");
+                    }
+                  })
+                  .finally(() => setStaffLoginBusy(false));
+              }}
+            />
+          </>
         ) : (
-          <StaffDashboard
-            tickets={staffTickets}
-            stats={staffStats}
-            onServe={(id) => {
-              void (async () => {
-                await serveTicket(id, staffPasscode);
-                await fetchStaffDeskSnapshot(staffPasscode, machineState.branch.branchCode, false);
-              })();
+          <AdminStaffPortal
+            session={staffSession}
+            onLogout={() => setStaffSession(null)}
+            onBackToKiosk={() => navigateView("kiosk")}
+            onOpenSmsInbox={() => {
+              setSmsFilterMobile(undefined);
+              setSmsDrawerOpen(true);
             }}
           />
         )}
+        <DemoSmsDrawer
+          open={smsDrawerOpen}
+          initialMobile={smsFilterMobile}
+          onClose={() => setSmsDrawerOpen(false)}
+        />
       </div>
     );
   }
@@ -825,47 +861,216 @@ export default function App() {
     case "purpose":
       activeScreen = (
         <StepLayout {...stepLayoutCommon} step={1} icon="purpose" question={currentQuestion}>
-          <ChoiceButtons
-            options={[
-              { id: "deposit", label: t("choiceDeposit"), icon: "deposit" },
-              { id: "withdraw", label: t("choiceWithdraw"), icon: "withdraw" },
-              { id: "fd", label: t("choiceFd"), icon: "fd" },
-              { id: "address", label: t("choiceAddress"), icon: "address" },
-              { id: "other", label: t("choiceOther"), icon: "other" },
-            ]}
-            onChoose={(choice) => dispatch({ type: "CHOOSE_PURPOSE", choice })}
-          />
+          {registerMode ? (
+            <NewAccountForm
+              branches={branches}
+              defaultBranchCode={machineState.branch.branchCode}
+              lang={machineState.lang}
+              onCancel={() => setRegisterMode(false)}
+              onOpenSmsInbox={(mob) => {
+                setSmsFilterMobile(mob);
+                setSmsDrawerOpen(true);
+              }}
+            />
+          ) : (
+            <div className="mx-auto w-full max-w-5xl space-y-6">
+              {/* Sub-Office selector + Existing User Lookup / New User Onboarding */}
+              <div className="grid grid-cols-1 gap-4 rounded-[22px] border-2 border-[#DBEAFE] bg-white p-5 lg:grid-cols-[1.2fr_1fr]">
+                <div>
+                  <p className="text-[18px] font-black text-[#0B3D91]">
+                    Existing Customer? Fetch by Account No. or Mobile No.
+                  </p>
+                  <p className="text-[15px] font-medium text-[#4B5563]">
+                    Instant lookup skips typing all 12 digits again. (Demo: <code>9848011223</code> or <code>123456784521</code>)
+                  </p>
 
-          <section
-            aria-label={t("comingSoonHeading")}
-            className="mx-auto mt-8 w-full max-w-5xl rounded-[20px] border-2 border-dashed border-[#CBD5E1] bg-white/70 p-5"
-          >
-            <p className="mb-3 flex items-center gap-2 text-[20px] font-bold text-[#4B5563]">
-              <Icon name="clock" size={22} className="shrink-0 text-[#0B3D91]" />
-              <span>{t("comingSoonHeading")}</span>
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                t("comingPassbook"),
-                t("comingNominee"),
-                t("comingCheque"),
-                t("comingKyc"),
-              ].map((serviceLabel) => (
-                <div
-                  key={serviceLabel}
-                  aria-disabled="true"
-                  className="flex flex-col justify-between gap-2 rounded-[16px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 opacity-80"
-                >
-                  <span className="text-[20px] font-bold leading-snug text-[#374151]">
-                    {serviceLabel}
-                  </span>
-                  <span className="inline-flex w-fit items-center rounded-full border border-[#F59E0B] bg-[#FEF3C7] px-3 py-0.5 text-[15px] font-bold text-[#92400E]">
-                    {t("comingSoon")}
-                  </span>
+                  {customerSession ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[16px] border-2 border-[#15803D] bg-[#F0FDF4] p-3.5">
+                      <div>
+                        <p className="text-[18px] font-black text-[#15803D]">
+                          {customerSession.maskedName} • {customerSession.maskedAccount}
+                        </p>
+                        <p className="text-[15px] font-semibold text-[#374151]">
+                          {customerSession.branchName} • Status: <strong>{customerSession.status}</strong> • Mobile: {customerSession.maskedMobile}
+                        </p>
+                        {customerSession.status !== "ACTIVE" && (
+                          <p className="mt-1 text-[15px] font-bold text-[#B91C1C]">
+                            Account is pending Manager / Sub-Manager KYC verification.
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerSession(null);
+                          pendingAccountIdRef.current = undefined;
+                          setLookupInput("");
+                        }}
+                        className="rounded-[12px] border border-[#374151] bg-white px-3 py-1.5 text-[15px] font-bold"
+                      >
+                        Switch Customer
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setLookupError(undefined);
+                        setLookupBusy(true);
+                        void lookupCustomer(lookupInput.trim())
+                          .then((found) => {
+                            setCustomerSession(found);
+                            pendingAccountIdRef.current = found.accountId;
+                            const targetBranch = branches.find((b) => b.code === found.bankCode);
+                            dispatch({
+                              type: "SET_LOOKUP_ACCOUNT",
+                              maskedAccountLabel: found.maskedAccount,
+                              name: found.maskedName,
+                              branch: targetBranch
+                                ? {
+                                    bankName: targetBranch.name,
+                                    branchName: targetBranch.branchName,
+                                    branchCode: targetBranch.code,
+                                    accountLength: targetBranch.accountLength,
+                                  }
+                                : machineState.branch,
+                            });
+                            if (found.status === "ACTIVE") {
+                              void voiceOutputRef.current?.speak(machineState.lang, "purpose.ask");
+                            }
+                          })
+                          .catch((err) => {
+                            setLookupError(
+                              err instanceof ApiHttpError ? err.serverMessage || err.code : "Account not found.",
+                            );
+                          })
+                          .finally(() => setLookupBusy(false));
+                      }}
+                      className="mt-2 flex flex-wrap gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={lookupInput}
+                        onChange={(e) => setLookupInput(e.target.value)}
+                        placeholder="10-digit mobile or 12-digit account"
+                        className="kiosk-focus min-h-13 flex-1 rounded-[14px] border-2 border-[#0B3D91] px-4 text-[18px] font-bold"
+                      />
+                      <button
+                        type="submit"
+                        disabled={lookupBusy || lookupInput.trim().length < 10}
+                        className="kiosk-focus-on-primary min-h-13 rounded-[14px] bg-[#0B3D91] px-5 py-2 text-[18px] font-bold text-white disabled:opacity-50"
+                      >
+                        {lookupBusy ? "Checking…" : "Fetch Details"}
+                      </button>
+                    </form>
+                  )}
+
+                  {lookupError && (
+                    <p role="alert" className="mt-2 text-[16px] font-bold text-[#B91C1C]">
+                      {lookupError}
+                    </p>
+                  )}
                 </div>
-              ))}
+
+                <div className="flex flex-col justify-between gap-3 border-t-2 border-[#E5E7EB] pt-3 lg:border-t-0 lg:border-l-2 lg:pt-0 lg:pl-4">
+                  <div>
+                    <label className="block text-[16px] font-bold text-[#374151]">
+                      Sub-Office / Branch
+                      <select
+                        value={machineState.branch.branchCode}
+                        onChange={(e) => {
+                          const found = branches.find((b) => b.code === e.target.value);
+                          if (found) {
+                            const updated: BranchSettings = {
+                              bankName: found.name,
+                              branchName: found.branchName,
+                              branchCode: found.code,
+                              accountLength: found.accountLength,
+                            };
+                            saveBranchSettings(updated);
+                            dispatch({ type: "UPDATE_SETTINGS", settings: updated });
+                          }
+                        }}
+                        className="mt-1 min-h-12 w-full rounded-[12px] border-2 border-[#94A3B8] px-3 text-[16px] font-bold"
+                      >
+                        {(branches.length > 0
+                          ? branches
+                          : [
+                              {
+                                code: machineState.branch.branchCode,
+                                name: machineState.branch.bankName,
+                                branchName: machineState.branch.branchName,
+                              },
+                            ]
+                        ).map((b) => (
+                          <option key={b.code} value={b.code}>
+                            {b.name} — {b.branchName} ({b.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setRegisterMode(true)}
+                    className="kiosk-focus flex min-h-14 items-center justify-center gap-2 rounded-[16px] border-2 border-[#F59E0B] bg-[#FEF3C7] px-4 py-2.5 text-[18px] font-black text-[#92400E] hover:bg-[#FDE68A]"
+                  >
+                    <Icon name="name" size={24} />
+                    <span>New Customer? Open Bank Account</span>
+                  </button>
+                </div>
+              </div>
+
+              <ChoiceButtons
+                options={[
+                  { id: "deposit", label: t("choiceDeposit"), icon: "deposit" },
+                  { id: "withdraw", label: `${t("choiceWithdraw")} (OTP)`, icon: "withdraw" },
+                  { id: "fd", label: t("choiceFd"), icon: "fd" },
+                  { id: "address", label: t("choiceAddress"), icon: "address" },
+                  { id: "other", label: t("choiceOther"), icon: "other" },
+                ]}
+                onChoose={(choice) => {
+                  if (customerSession && customerSession.status !== "ACTIVE" && choice !== "other") {
+                    setLookupError("Your new account is still PENDING_VERIFICATION by Manager/Sub-Manager.");
+                    return;
+                  }
+                  dispatch({ type: "CHOOSE_PURPOSE", choice });
+                }}
+              />
+
+              <section
+                aria-label={t("comingSoonHeading")}
+                className="mx-auto w-full max-w-5xl rounded-[20px] border-2 border-dashed border-[#CBD5E1] bg-white/70 p-5"
+              >
+                <p className="mb-3 flex items-center gap-2 text-[20px] font-bold text-[#4B5563]">
+                  <Icon name="clock" size={22} className="shrink-0 text-[#0B3D91]" />
+                  <span>{t("comingSoonHeading")}</span>
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    t("comingPassbook"),
+                    t("comingNominee"),
+                    t("comingCheque"),
+                    t("comingKyc"),
+                  ].map((serviceLabel) => (
+                    <div
+                      key={serviceLabel}
+                      aria-disabled="true"
+                      className="flex flex-col justify-between gap-2 rounded-[16px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 opacity-80"
+                    >
+                      <span className="text-[20px] font-bold leading-snug text-[#374151]">
+                        {serviceLabel}
+                      </span>
+                      <span className="inline-flex w-fit items-center rounded-full border border-[#F59E0B] bg-[#FEF3C7] px-3 py-0.5 text-[15px] font-bold text-[#92400E]">
+                        {t("comingSoon")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
             </div>
-          </section>
+          )}
         </StepLayout>
       );
       break;
@@ -1276,10 +1481,29 @@ export default function App() {
           icon="summary"
           question={currentQuestion}
         >
+          {txErrorBanner && (
+            <div
+              role="alert"
+              className="mx-auto mb-4 max-w-3xl rounded-[16px] border-2 border-[#B91C1C] bg-[#FEF2F2] p-4 text-center text-[20px] font-bold text-[#B91C1C]"
+            >
+              {txErrorBanner}
+            </div>
+          )}
           <SummaryCard
             t={t}
             data={buildSlipFromState(machineState)}
-            onPrint={() => dispatch({ type: "SUMMARY_PRINT" })}
+            onPrint={() => {
+              const needsOtp =
+                !previewMode &&
+                (machineState.flowType === "withdraw" ||
+                  ((machineState.flowType === "fd" || machineState.flowType === "address") &&
+                    (customerSession !== null || pendingAccountIdRef.current !== undefined)));
+              if (needsOtp && !pendingOtpTokenRef.current) {
+                setOtpModalOpen(true);
+                return;
+              }
+              dispatch({ type: "SUMMARY_PRINT" });
+            }}
             onChange={() => dispatch({ type: "SUMMARY_CHANGE" })}
           />
         </StepLayout>
@@ -1418,22 +1642,80 @@ export default function App() {
         />
       )}
 
-      {previewMode && (
-        <div
-          role="status"
-          className="fixed bottom-3 left-3 z-50 flex flex-wrap items-center gap-2 rounded-[20px] border-2 border-[#0B3D91] bg-white px-4 py-2 text-[20px] font-bold text-[#0B3D91] shadow-md print:hidden"
-        >
-          <Icon name="warning" size={22} className="shrink-0" />
-          <span>{t("ui.previewNoServer")}</span>
+      <div className="fixed bottom-3 left-3 z-50 flex flex-wrap items-center gap-2 print:hidden">
+        {previewMode && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 rounded-[20px] border-2 border-[#0B3D91] bg-white px-4 py-2 text-[18px] font-bold text-[#0B3D91] shadow-md"
+          >
+            <Icon name="warning" size={20} className="shrink-0" />
+            <span>{t("ui.previewNoServer")}</span>
+            <button
+              type="button"
+              onClick={() => void retryHealth()}
+              className="kiosk-focus rounded-[12px] border border-[#0B3D91] bg-[#EFF6FF] px-3 py-1 text-[16px] font-bold text-[#0B3D91] hover:bg-[#DBEAFE]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {demoSmsMode && (
           <button
             type="button"
-            onClick={() => void retryHealth()}
-            className="kiosk-focus rounded-[12px] border border-[#0B3D91] bg-[#EFF6FF] px-3 py-1 text-[20px] font-bold text-[#0B3D91] hover:bg-[#DBEAFE]"
+            onClick={() => {
+              setSmsFilterMobile(undefined);
+              setSmsDrawerOpen(true);
+            }}
+            className="kiosk-focus flex min-h-14 items-center gap-2 rounded-[18px] border-2 border-[#F59E0B] bg-[#FEF3C7] px-4 py-2 text-[18px] font-bold text-[#92400E] shadow-md"
           >
-            Retry
+            <Icon name="phone" size={20} />
+            <span>Demo SMS Inbox</span>
           </button>
-        </div>
+        )}
+      </div>
+
+      {otpModalOpen && (
+        <OtpVerificationModal
+          customer={customerSession}
+          accountDigitsHint={accountDigits}
+          purpose={
+            machineState.flowType === "fd"
+              ? "FD"
+              : machineState.flowType === "address"
+                ? "ADDRESS_CHANGE"
+                : "WITHDRAW"
+          }
+          onVerified={(res: OtpVerifyResponse, resolved: CustomerSession) => {
+            setCustomerSession(resolved);
+            pendingAccountIdRef.current = resolved.accountId;
+            if (
+              (machineState.flowType === "withdraw" || machineState.flowType === "fd") &&
+              res.availableBalance < machineState.amount
+            ) {
+              setOtpModalOpen(false);
+              setTxErrorBanner(
+                `Insufficient balance (Available: ${formatINR(res.availableBalance)}, Requested: ${formatINR(machineState.amount)}). Please lower the amount.`,
+              );
+              return;
+            }
+            pendingOtpTokenRef.current = res.verificationToken;
+            setOtpModalOpen(false);
+            dispatch({ type: "SUMMARY_PRINT" });
+          }}
+          onCancel={() => setOtpModalOpen(false)}
+          onOpenSmsInbox={() => {
+            setSmsFilterMobile(undefined);
+            setSmsDrawerOpen(true);
+          }}
+        />
       )}
+
+      <DemoSmsDrawer
+        open={smsDrawerOpen}
+        initialMobile={smsFilterMobile}
+        onClose={() => setSmsDrawerOpen(false)}
+      />
 
       <div className="fixed right-3 bottom-3 z-50 flex flex-wrap items-center gap-2 print:hidden">
         <button
@@ -1447,11 +1729,11 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => navigateView("staff")}
+          onClick={() => navigateView("admin")}
           className="kiosk-focus flex min-h-16 items-center gap-2 rounded-[20px] border-2 border-[#0B3D91] bg-white px-4 py-2.5 text-[20px] font-bold text-[#0B3D91] shadow-md"
         >
           <Icon name="staff" size={22} />
-          <span>{t("staffDeskBtn")}</span>
+          <span>Bank Portal (/admin)</span>
         </button>
       </div>
     </>

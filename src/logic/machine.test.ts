@@ -350,4 +350,26 @@ describe("src/logic/machine", () => {
       expect(ticketEffect.payload.message).toBeUndefined();
     }
   });
+
+  it("skips account & name re-entry after Existing Customer Lookup (SET_LOOKUP_ACCOUNT)", () => {
+    let { state } = runEvents(createInitialState(), [
+      { type: "START" },
+      { type: "SELECT_LANGUAGE", lang: "te" },
+      {
+        type: "SET_LOOKUP_ACCOUNT",
+        maskedAccountLabel: "XXXX XXXX 4521",
+        name: "S***** D***",
+        branch: {
+          bankName: "Grameen Sahakari Bank",
+          branchName: "Rampur Sub-Office (Main)",
+          branchCode: "GSB-0142",
+          accountLength: 12,
+        },
+      },
+      { type: "CHOOSE_PURPOSE", choice: "withdraw" },
+    ]);
+    expect(state.step).toBe("amount");
+    expect(state.fromLookup).toBe(true);
+    expect(state.name).toBe("S***** D***");
+  });
 });

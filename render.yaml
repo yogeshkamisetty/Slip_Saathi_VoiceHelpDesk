@@ -5,15 +5,15 @@ services:
     plan: free
     healthCheckPath: /api/health
     envVars:
-      - key: NODE_ENV
-        value: production
       - key: PORT
-        value: "3000"
+        value: "8081"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SMS_MODE
+        value: demo
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
       - key: GEMINI_TTS_MODEL
         value: gemini-3.8-flash-tts
-      - key: STAFF_PASSCODE
-        value: demo123

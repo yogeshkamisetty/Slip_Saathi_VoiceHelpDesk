@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
       port: parseInt(process.env.PORT || "8443"),
       strictPort: true,
       proxy: {
-        "/api": "http://localhost:3000",
+        "/api": process.env.VITE_API_PROXY || "http://localhost:8081",
       },
       // Tool files are separate from application source and must not trigger preview updates.
       watch: {

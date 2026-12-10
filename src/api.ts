@@ -1,4 +1,11 @@
-import type { FlowType, Lang, Ticket } from "./types";
+import type {
+  BankBranch,
+  CustomerSession,
+  FlowType,
+  Lang,
+  StaffSession,
+  Ticket,
+} from "./types";
 
 export interface HealthResponse {
   ok: boolean;
@@ -6,6 +13,7 @@ export interface HealthResponse {
     passbook: boolean;
     cloudVoice: boolean;
   };
+  demoSmsMode?: string;
 }
 
 export interface CreateTicketRequest {
@@ -16,12 +24,126 @@ export interface CreateTicketRequest {
   maskedAccount?: string;
   name?: string;
   amount?: number;
+  fdTenure?: string;
+  newAddress?: string;
+  accountId?: number;
+  otpVerificationToken?: string;
   lang: Lang;
 }
 
 export interface CreateTicketResponse {
   id: string;
   token: string;
+  status?: string;
+  priority?: string;
+}
+
+export interface NewAccountRequest {
+  bankCode: string;
+  holderName: string;
+  mobileNumber: string;
+  dateOfBirth?: string;
+  address: string;
+  kycIdType: "AADHAAR" | "VOTER_ID" | "PAN";
+  kycIdLast4: string;
+  accountType: "SAVINGS" | "JAN_DHAN";
+  initialDeposit: number;
+  preferredLang: Lang;
+}
+
+export interface NewAccountResponse {
+  accountId: number;
+  bankCode: string;
+  bankName: string;
+  branchName: string;
+  maskedAccount: string;
+  maskedMobile: string;
+  status: string;
+  kycStatus: string;
+  message: string;
+}
+
+export interface OtpSendResponse {
+  challengeId: string;
+  maskedMobile: string;
+  expiresInSeconds: number;
+  purpose: string;
+}
+
+export interface OtpVerifyResponse {
+  verified: boolean;
+  verificationToken: string;
+  availableBalance: number;
+  holderName: string;
+  currentAddress: string;
+}
+
+export interface AccountApplicationView {
+  id: number;
+  bankCode: string;
+  maskedAccount: string;
+  maskedMobile: string;
+  holderName: string;
+  accountType: string;
+  kycIdType: string;
+  kycIdLast4: string;
+  address: string;
+  balance: number;
+  status: string;
+  kycStatus: string;
+  verifiedBy?: string;
+  createdAt: string;
+}
+
+export interface StaffUserView {
+  id: number;
+  username: string;
+  fullName: string;
+  role: StaffSession["role"];
+  zoneCode: string;
+  active: boolean;
+  failedAttempts: number;
+  lockedUntil?: string;
+}
+
+export interface CreateStaffRequest {
+  username: string;
+  password: string;
+  fullName: string;
+  role: StaffSession["role"];
+  zoneCode: "ALL" | "OFFICE_1" | "OFFICE_2";
+}
+
+export interface SmsNotificationView {
+  id: number;
+  maskedMobile: string;
+  category: string;
+  message: string;
+  deliveryStatus: string;
+  createdAt: string;
+}
+
+export interface AuditLogView {
+  id: number;
+  actorUsername: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface LedgerEntryView {
+  id: number;
+  accountId: number;
+  entryType: string;
+  amount: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  description: string;
+  performedBy: string;
+  createdAt: string;
 }
 
 export interface MetricsEventRequest {
@@ -53,14 +175,14 @@ export class ApiHttpError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
+    public readonly serverMessage?: string,
   ) {
-    super(code);
+    super(serverMessage || code);
     this.name = "ApiHttpError";
   }
 }
 
 type ModeListener = (isPreview: boolean) => void;
-
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
 
 export function apiUrl(path: string): string {
@@ -84,61 +206,12 @@ export function isPreviewMode(): boolean {
 
 export function subscribePreviewMode(listener: ModeListener): () => void {
   listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return () => listeners.delete(listener);
 }
 
 export async function retryHealth(): Promise<HealthResponse> {
   healthProbePromise = null;
   return getHealth();
-}
-
-// In-browser fallback state used ONLY when /api/health fails (no server running)
-const MOCK_PASSCODE = "demo123";
-let mockTokenCounter = 2;
-let mockTickets: (Ticket & { branchCode: string })[] = [
-  {
-    id: "preview-1",
-    token: "A-001",
-    branchCode: "GSB-0142",
-    type: "deposit",
-    maskedAccount: "XXXX XXXX 4521",
-    name: "SAVITRI DEVI",
-    amount: 150000,
-    lang: "hi",
-    createdAt: "10:42 AM",
-    status: "waiting",
-  },
-  {
-    id: "preview-2",
-    token: "A-002",
-    branchCode: "GSB-0142",
-    type: "withdraw",
-    maskedAccount: "XXXX XXXX 8064",
-    name: "K. LAKSHMAMMA",
-    amount: 4500,
-    lang: "te",
-    createdAt: "10:38 AM",
-    status: "waiting",
-  },
-];
-let mockMetrics: MetricsSummaryResponse = {
-  slipsToday: 12,
-  avgSeconds: 92,
-  retries: 4,
-  staffCalls: 2,
-  byLang: { en: 2, hi: 5, te: 3, ta: 2 },
-};
-
-function redactPreviewDigits(message: string): string {
-  return message.replace(/\d(?:[ -]*\d){5,}/g, "XXXX");
-}
-
-function assertPreviewPasscode(passcode: string): void {
-  if (passcode !== MOCK_PASSCODE) {
-    throw new ApiHttpError(401, "UNAUTHORIZED");
-  }
 }
 
 function createSilentWavBlob(): Blob {
@@ -147,9 +220,7 @@ function createSilentWavBlob(): Blob {
   const buffer = new ArrayBuffer(44 + numSamples * 2);
   const view = new DataView(buffer);
   const writeString = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i += 1) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
   };
   writeString(0, "RIFF");
   view.setUint32(4, 36 + numSamples * 2, true);
@@ -167,16 +238,15 @@ function createSilentWavBlob(): Blob {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-async function parseErrorCode(res: Response): Promise<string> {
+async function parseError(res: Response): Promise<ApiHttpError> {
   try {
-    const payload = (await res.json()) as { error?: string };
-    return payload?.error ?? `HTTP_${res.status}`;
+    const payload = (await res.json()) as { error?: string; message?: string };
+    return new ApiHttpError(res.status, payload?.error ?? `HTTP_${res.status}`, payload?.message);
   } catch {
-    return `HTTP_${res.status}`;
+    return new ApiHttpError(res.status, `HTTP_${res.status}`);
   }
 }
 
-// 1. GET /api/health
 export async function getHealth(): Promise<HealthResponse> {
   if (!healthProbePromise) {
     healthProbePromise = (async () => {
@@ -186,177 +256,271 @@ export async function getHealth(): Promise<HealthResponse> {
         const res = await fetch(apiUrl("/api/health"), {
           method: "GET",
           headers: { Accept: "application/json" },
+          credentials: "include",
           signal: controller.signal,
         });
         window.clearTimeout(timeoutId);
-
-        const contentType = res.headers.get("content-type") ?? "";
-        if (!res.ok || !contentType.includes("application/json")) {
-          throw new Error("Health endpoint unavailable");
-        }
+        if (!res.ok) throw new Error("Health unavailable");
         const data = (await res.json()) as HealthResponse;
-        if (!data || data.ok !== true || !data.features) {
-          throw new Error("Unexpected health response");
-        }
         setPreviewMode(false);
         return data;
       } catch {
         setPreviewMode(true);
-        return {
-          ok: true,
-          features: {
-            passbook: false,
-            cloudVoice: false,
-          },
-        };
+        return { ok: true, features: { passbook: false, cloudVoice: false }, demoSmsMode: "offline" };
       }
     })();
   }
   return healthProbePromise;
 }
 
-// 2. POST /api/tickets
-export async function createTicket(input: CreateTicketRequest): Promise<CreateTicketResponse> {
+export async function listBranches(): Promise<BankBranch[]> {
   await getHealth();
   if (previewFallbackActive) {
-    if ((input.maskedAccount?.match(/\d/g)?.length ?? 0) > 4) {
-      throw new ApiHttpError(400, "BAD_REQUEST");
-    }
-    mockTokenCounter += 1;
-    const token = `A-${String(mockTokenCounter).padStart(3, "0")}`;
-    const id = `preview-${mockTokenCounter}`;
-    mockTickets = [
+    return [
       {
-        id,
-        token,
-        branchCode: input.branchCode,
-        type: input.type,
-        helpCategory: input.helpCategory,
-        message: input.message ? redactPreviewDigits(input.message) : undefined,
-        maskedAccount: input.maskedAccount,
-        name: input.name,
-        amount: input.amount,
-        lang: input.lang,
-        createdAt: new Date().toLocaleTimeString("en-IN", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        status: "waiting",
+        code: "GSB-0142",
+        name: "Grameen Sahakari Bank",
+        branchName: "Rampur Sub-Office (Main)",
+        city: "Rampur, AP",
+        ifscPrefix: "GSBK0000142",
+        zoneCode: "OFFICE_1",
+        accountLength: 12,
       },
-      ...mockTickets,
+      {
+        code: "GSB-0143",
+        name: "Grameen Sahakari Bank",
+        branchName: "Tenali Sub-Office",
+        city: "Tenali, AP",
+        ifscPrefix: "GSBK0000143",
+        zoneCode: "OFFICE_2",
+        accountLength: 12,
+      },
     ];
-    return { id, token };
   }
+  const res = await fetch(apiUrl("/api/banks"), { credentials: "include" });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as BankBranch[];
+}
+
+export async function lookupCustomer(identifier: string): Promise<CustomerSession> {
+  const res = await fetch(apiUrl("/api/kiosk/lookup"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ identifier }),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as CustomerSession;
+}
+
+export async function registerCustomer(input: NewAccountRequest): Promise<NewAccountResponse> {
+  const res = await fetch(apiUrl("/api/onboarding/register"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as NewAccountResponse;
+}
+
+export async function sendOtp(
+  accountId: number,
+  purpose: "WITHDRAW" | "FD" | "ADDRESS_CHANGE" | "ACCOUNT_LOGIN" | "BALANCE",
+): Promise<OtpSendResponse> {
+  const res = await fetch(apiUrl("/api/otp/send"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ accountId, purpose }),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as OtpSendResponse;
+}
+
+export async function verifyOtp(challengeId: string, otp: string): Promise<OtpVerifyResponse> {
+  const res = await fetch(apiUrl("/api/otp/verify"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ challengeId, otp }),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as OtpVerifyResponse;
+}
+
+export async function createTicket(
+  input: CreateTicketRequest,
+  idempotencyKey?: string,
+): Promise<CreateTicketResponse> {
+  await getHealth();
+  if (previewFallbackActive) {
+    return { id: `preview-${Date.now()}`, token: "A-001", status: "WAITING", priority: "STANDARD" };
+  }
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
 
   const res = await fetch(apiUrl("/api/tickets"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
+    credentials: "include",
     body: JSON.stringify(input),
   });
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, await parseErrorCode(res));
-  }
+  if (!res.ok) throw await parseError(res);
   return (await res.json()) as CreateTicketResponse;
 }
 
-// 3. GET /api/tickets?branch=CODE
-export async function getTickets(branch: string, passcode: string): Promise<{ tickets: Ticket[] }> {
-  await getHealth();
-  if (previewFallbackActive) {
-    assertPreviewPasscode(passcode);
-    const filtered = mockTickets
-      .filter((t) => (!branch ? true : t.branchCode === branch))
-      .map(({ branchCode: _branchCode, ...ticket }) => ticket);
-    return { tickets: filtered };
-  }
+// ── Unified Auth (/api/auth/*) ───────────────────────────────────────────────
 
+export async function loginStaff(username: string, password: string): Promise<StaffSession> {
+  const res = await fetch(apiUrl("/api/auth/login"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as StaffSession;
+}
+
+export async function logoutStaff(): Promise<void> {
+  await fetch(apiUrl("/api/auth/logout"), {
+    method: "POST",
+    credentials: "include",
+  });
+}
+
+export async function getStaffSession(): Promise<StaffSession | null> {
+  try {
+    const res = await fetch(apiUrl("/api/auth/me"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as StaffSession;
+  } catch {
+    return null;
+  }
+}
+
+// ── Role-Protected Staff & Manager APIs ──────────────────────────────────────
+
+export async function getTickets(branch?: string): Promise<{ tickets: Ticket[] }> {
   const query = branch ? `?branch=${encodeURIComponent(branch)}` : "";
   const res = await fetch(apiUrl(`/api/tickets${query}`), {
     method: "GET",
-    headers: { "X-Staff-Passcode": passcode },
+    credentials: "include",
   });
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, await parseErrorCode(res));
-  }
+  if (!res.ok) throw await parseError(res);
   return (await res.json()) as { tickets: Ticket[] };
 }
 
-// 4. PATCH /api/tickets/:id
-export async function serveTicket(id: string, passcode: string): Promise<void> {
-  await getHealth();
-  if (previewFallbackActive) {
-    assertPreviewPasscode(passcode);
-    mockTickets = mockTickets.map((t) => (t.id === id ? { ...t, status: "served" } : t));
-    return;
-  }
-
-  const res = await fetch(apiUrl(`/api/tickets/${encodeURIComponent(id)}`), {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Staff-Passcode": passcode,
-    },
-    body: JSON.stringify({ status: "served" }),
+export async function serveTicket(id: string): Promise<void> {
+  const res = await fetch(apiUrl(`/api/staff/tickets/${encodeURIComponent(id)}/serve`), {
+    method: "POST",
+    credentials: "include",
   });
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, await parseErrorCode(res));
-  }
+  if (!res.ok) throw await parseError(res);
 }
 
-// 5. POST /api/metrics
-export async function postMetrics(input: MetricsEventRequest): Promise<void> {
-  await getHealth();
-  if (previewFallbackActive) {
-    const nextCompleted =
-      input.event === "completed" ? mockMetrics.slipsToday + 1 : mockMetrics.slipsToday;
-    const nextAvg =
-      input.event === "completed"
-        ? Math.round(
-            (mockMetrics.avgSeconds * mockMetrics.slipsToday + input.seconds) / nextCompleted,
-          )
-        : mockMetrics.avgSeconds;
-    mockMetrics = {
-      slipsToday: nextCompleted,
-      avgSeconds: nextAvg,
-      retries: mockMetrics.retries + input.retries,
-      staffCalls: mockMetrics.staffCalls + (input.event === "staff_called" ? 1 : 0),
-      byLang: {
-        ...mockMetrics.byLang,
-        [input.lang]: mockMetrics.byLang[input.lang] + 1,
-      },
-    };
-    return;
-  }
-
-  const res = await fetch(apiUrl("/api/metrics"), {
+export async function approveTicket(
+  id: string,
+  approve: boolean,
+  remarks?: string,
+): Promise<void> {
+  const res = await fetch(apiUrl(`/api/staff/tickets/${encodeURIComponent(id)}/approve`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+    credentials: "include",
+    body: JSON.stringify({ approve, remarks }),
   });
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, await parseErrorCode(res));
-  }
+  if (!res.ok) throw await parseError(res);
 }
 
-// 6. GET /api/metrics
-export async function getMetrics(passcode: string): Promise<MetricsSummaryResponse> {
-  await getHealth();
-  if (previewFallbackActive) {
-    assertPreviewPasscode(passcode);
-    return { ...mockMetrics, byLang: { ...mockMetrics.byLang } };
-  }
+export async function listStaffAccounts(status?: string): Promise<AccountApplicationView[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await fetch(apiUrl(`/api/staff/accounts${query}`), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as AccountApplicationView[];
+}
 
+export async function verifyKycAccount(
+  id: number,
+  approve: boolean,
+  remarks?: string,
+): Promise<AccountApplicationView> {
+  const res = await fetch(apiUrl(`/api/staff/accounts/${id}/verify`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ approve, remarks }),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as AccountApplicationView;
+}
+
+export async function getLedgerEntries(): Promise<LedgerEntryView[]> {
+  const res = await fetch(apiUrl("/api/staff/ledger"), { credentials: "include" });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as LedgerEntryView[];
+}
+
+export async function listAdminStaff(): Promise<StaffUserView[]> {
+  const res = await fetch(apiUrl("/api/admin/staff"), { credentials: "include" });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as StaffUserView[];
+}
+
+export async function createAdminStaff(input: CreateStaffRequest): Promise<StaffUserView> {
+  const res = await fetch(apiUrl("/api/admin/staff"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as StaffUserView;
+}
+
+export async function toggleAdminStaff(id: number): Promise<StaffUserView> {
+  const res = await fetch(apiUrl(`/api/admin/staff/${id}/toggle`), {
+    method: "PATCH",
+    credentials: "include",
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as StaffUserView;
+}
+
+export async function getAuditLogs(): Promise<AuditLogView[]> {
+  const res = await fetch(apiUrl("/api/admin/audit-logs"), { credentials: "include" });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as AuditLogView[];
+}
+
+export async function getMetrics(): Promise<MetricsSummaryResponse> {
   const res = await fetch(apiUrl("/api/metrics"), {
     method: "GET",
-    headers: { "X-Staff-Passcode": passcode },
+    credentials: "include",
   });
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, await parseErrorCode(res));
-  }
+  if (!res.ok) throw await parseError(res);
   return (await res.json()) as MetricsSummaryResponse;
 }
 
-// 7. POST /api/passbook
+export async function postMetrics(input: MetricsEventRequest): Promise<void> {
+  await getHealth();
+  if (previewFallbackActive) return;
+  const res = await fetch(apiUrl("/api/metrics"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res);
+}
+
 export async function readPassbook(
   imageBase64: string,
   mimeType: "image/jpeg" = "image/jpeg",
@@ -367,23 +531,20 @@ export async function readPassbook(
       accountNumber: "50123456789",
       name: "LAKSHMI DEVI",
       ifsc: "GSBK0000142",
-      bankName: "Grameen Sahakari Bank (Demo)",
+      bankName: "Grameen Sahakari Bank",
       confidence: 0.95,
     };
   }
-
   const res = await fetch(apiUrl("/api/passbook"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: JSON.stringify({ imageBase64, mimeType }),
   });
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, await parseErrorCode(res));
-  }
+  if (!res.ok) throw await parseError(res);
   return (await res.json()) as PassbookScanResponse;
 }
 
-// 8. POST /api/speak
 export async function speak(
   text: string,
   lang: Lang,
@@ -391,28 +552,30 @@ export async function speak(
   externalSignal?: AbortSignal,
 ): Promise<Blob> {
   await getHealth();
-  if (previewFallbackActive) {
-    return createSilentWavBlob();
-  }
-
+  if (previewFallbackActive) return createSilentWavBlob();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const onExternalAbort = () => controller.abort();
   externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
   try {
     const res = await fetch(apiUrl("/api/speak"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({ text, lang }),
       signal: controller.signal,
     });
-    if (!res.ok) {
-      throw new ApiHttpError(res.status, await parseErrorCode(res));
-    }
+    if (!res.ok) throw await parseError(res);
     return await res.blob();
   } finally {
     window.clearTimeout(timer);
     externalSignal?.removeEventListener("abort", onExternalAbort);
   }
+}
+
+export async function getDemoSms(mobile?: string): Promise<SmsNotificationView[]> {
+  const query = mobile ? `?mobile=${encodeURIComponent(mobile)}` : "";
+  const res = await fetch(apiUrl(`/api/demo/sms${query}`), { credentials: "include" });
+  if (!res.ok) return [];
+  return (await res.json()) as SmsNotificationView[];
 }

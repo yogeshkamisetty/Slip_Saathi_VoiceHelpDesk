@@ -51,6 +51,7 @@ export interface MachineState {
   helpMessage: string;
   accountGroups: string[];
   fromPassbook: boolean;
+  fromLookup: boolean;
   passbookBusy: boolean;
   passbookErrorKey?: string;
   pendingPassbook: PendingPassbookInfo | null;
@@ -99,6 +100,7 @@ export type MachineEvent =
   | { type: "SET_AMOUNT"; amount: number }
   | { type: "SET_FD_TENURE"; tenure: string }
   | { type: "SET_ADDRESS"; address: string }
+  | { type: "SET_LOOKUP_ACCOUNT"; maskedAccountLabel: string; name: string; branch: BranchSettings; lang?: Lang }
   | { type: "NOTES_CHANGE"; notes: Notes }
   | { type: "NOTES_DONE" }
   | { type: "NOTES_RESET" }
@@ -219,6 +221,7 @@ export function createInitialState(
     helpMessage: "",
     accountGroups: [],
     fromPassbook: false,
+    fromLookup: false,
     passbookBusy: false,
     passbookErrorKey: undefined,
     pendingPassbook: null,
@@ -396,7 +399,9 @@ function stepBack(state: MachineState): TransitionResult {
           "amount.ask",
         );
       }
-      return goToStep(state, "name", "name.ask");
+      return state.fromLookup
+        ? goToStep(state, "purpose", "purpose.ask")
+        : goToStep(state, "name", "name.ask");
     case "notes":
       return goToStep({ ...state, notesMismatch: false }, "amount", "amount.ask");
     case "fdTenure":
@@ -405,7 +410,9 @@ function stepBack(state: MachineState): TransitionResult {
       if (state.pendingAddress) {
         return goToStep({ ...state, pendingAddress: "" }, "address", "address.ask");
       }
-      return goToStep(state, "name", "name.ask");
+      return state.fromLookup
+        ? goToStep(state, "purpose", "purpose.ask")
+        : goToStep(state, "name", "name.ask");
     case "summary":
       if (state.flowType === "deposit") {
         return goToStep(state, "notes", "notes.ask");
@@ -673,6 +680,24 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
     };
   }
 
+  if (event.type === "SET_LOOKUP_ACCOUNT") {
+    const cleanDigits = event.maskedAccountLabel.replace(/[^0-9X]/gi, "");
+    const nextLang = event.lang ?? state.lang;
+    return {
+      state: {
+        ...state,
+        lang: nextLang,
+        branch: event.branch,
+        accountGroups: cleanDigits ? [cleanDigits] : [],
+        name: event.name.trim().toUpperCase(),
+        pendingName: "",
+        fromLookup: true,
+        errorKey: undefined,
+      },
+      effects: [],
+    };
+  }
+
   if (event.type === "RESTART") {
     return {
       state: createInitialState(state.branch, state.lang),
@@ -811,6 +836,24 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
     }
 
     case "purpose": {
+      const enterService = (chosenFlow: FlowType, extraTranscript?: string): TransitionResult => {
+        const nextBase: MachineState = {
+          ...state,
+          flowType: chosenFlow,
+          fdTenure: "",
+          pendingAddress: "",
+          newAddress: "",
+          ...(extraTranscript !== undefined ? { transcript: extraTranscript } : {}),
+          safetyAlert: false,
+        };
+        if (nextBase.fromLookup && nextBase.name && getAccountDigits(nextBase).length > 0) {
+          return chosenFlow === "address"
+            ? goToStep(nextBase, "address", "address.ask")
+            : goToStep(nextBase, "amount", "amount.ask");
+        }
+        return goToStep(nextBase, "account", "account.ask");
+      };
+
       if (event.type === "CHOOSE_PURPOSE") {
         if (event.choice === "other") {
           return goToStep(
@@ -819,18 +862,7 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
             "help.askProblem",
           );
         }
-        return goToStep(
-          {
-            ...state,
-            flowType: event.choice,
-            fdTenure: "",
-            pendingAddress: "",
-            newAddress: "",
-            safetyAlert: false,
-          },
-          "account",
-          "account.ask",
-        );
+        return enterService(event.choice);
       }
       if (event.type === "SPEECH") {
         const transcript = firstUtteranceText(event.input);
@@ -841,19 +873,7 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
           purpose === "fd" ||
           purpose === "address"
         ) {
-          return goToStep(
-            {
-              ...state,
-              flowType: purpose,
-              fdTenure: "",
-              pendingAddress: "",
-              newAddress: "",
-              transcript,
-              safetyAlert: false,
-            },
-            "account",
-            "account.ask",
-          );
+          return enterService(purpose, transcript);
         }
         if (purpose && purpose.startsWith("help:")) {
           const category = purpose.slice("help:".length) || "other";

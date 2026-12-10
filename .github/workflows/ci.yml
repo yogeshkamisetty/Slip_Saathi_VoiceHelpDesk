@@ -15,23 +15,40 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install dependencies
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Install frontend dependencies
         run: npm install
 
-      - name: Run tests
-        run: npm test
+      - name: Run frontend typecheck, Vitest & Vite build
+        run: |
+          npx tsc --noEmit
+          npm test
+          npm run build
 
-      - name: Build client and server
-        run: npm run build
+      - name: Run Java Spring Boot backend tests (Maven + H2 + Flyway)
+        working-directory: backend
+        run: mvn test -B
 
-      - name: Start container with Docker Compose
+      - name: Start PostgreSQL & Spring Boot container with Docker Compose
         run: docker compose up -d --build
 
-      - name: Verify running service
+      - name: Verify running Java banking service
         run: |
-          sleep 10
-          curl --fail http://localhost:3000
-          curl --fail http://localhost:3000/api/health
+          for i in $(seq 1 30); do
+            if curl --fail -s http://localhost:8081/api/health > /dev/null; then
+              break
+            fi
+            sleep 3
+          done
+          curl --fail http://localhost:8081
+          curl --fail http://localhost:8081/api/health
+          curl --fail http://localhost:8081/api/banks
 
       - name: Stop Docker Compose
         if: always()

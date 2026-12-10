@@ -6,6 +6,7 @@ import {
   getMetrics,
   getTickets,
   isPreviewMode,
+  loginStaff,
   postMetrics,
   readPassbook,
   serveTicket,
@@ -574,10 +575,10 @@ export function DemoSwitcher() {
     setScreen("token");
   };
 
-  const refreshStaffDesk = async (passcodeToUse: string) => {
+  const refreshStaffDesk = async () => {
     const [ticketsResponse, metricsResponse] = await Promise.all([
-      getTickets(branchSettings.branchCode, passcodeToUse),
-      getMetrics(passcodeToUse),
+      getTickets(branchSettings.branchCode),
+      getMetrics(),
     ]);
     setTickets(ticketsResponse.tickets);
     setStaffStats({
@@ -952,16 +953,16 @@ export function DemoSwitcher() {
       screenView = (
         <StaffLogin
           error={loginError}
-          onSubmit={(passcode) => {
+          onSubmit={(username, password) => {
             void (async () => {
               try {
-                await refreshStaffDesk(passcode);
-                setStaffPasscode(passcode);
+                await loginStaff(username, password);
+                await refreshStaffDesk();
                 setLoginError(undefined);
                 setScreen("staff-dashboard");
               } catch (err) {
                 if (err instanceof ApiHttpError && err.status === 401) {
-                  setLoginError("Incorrect staff passcode. (Default: demo123)");
+                  setLoginError("Invalid username or password.");
                 } else {
                   setLoginError("Could not reach staff desk service.");
                 }
@@ -980,7 +981,7 @@ export function DemoSwitcher() {
           onServe={(ticketId) =>
             void (async () => {
               try {
-                await serveTicket(ticketId, staffPasscode);
+                await serveTicket(ticketId);
               } catch {
                 // Fallback to optimistic state update
               }

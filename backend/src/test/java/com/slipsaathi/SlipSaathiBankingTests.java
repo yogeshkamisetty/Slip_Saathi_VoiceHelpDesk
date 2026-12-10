@@ -1,0 +1,283 @@
+package com.slipsaathi;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.slipsaathi.domain.BankAccount;
+import com.slipsaathi.domain.SmsNotification;
+import com.slipsaathi.repository.*;
+import jakarta.servlet.http.Cookie;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class SlipSaathiBankingTests {
+
+  @Autowired private MockMvc mockMvc;
+  @Autowired private ObjectMapper objectMapper;
+  @Autowired private BankBranchRepository bankRepo;
+  @Autowired private StaffUserRepository staffRepo;
+  @Autowired private BankAccountRepository accountRepo;
+  @Autowired private SmsNotificationRepository smsRepo;
+  @Autowired private LedgerEntryRepository ledgerRepo;
+
+  private Cookie loginAs(String username, String password) throws Exception {
+    MvcResult res = mockMvc.perform(post("/api/auth/login")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
+        .andExpect(status().isOk())
+        .andReturn();
+    return res.getResponse().getCookie("SLIP_SAATHI_SESSION");
+  }
+
+  private String extractLastOtpForMobile(String mobile) {
+    List<SmsNotification> msgs = smsRepo.findTop15ByMobileNumberOrderByCreatedAtDesc(mobile);
+    for (SmsNotification m : msgs) {
+      if ("OTP".equals(m.getCategory())) {
+        Matcher matcher = Pattern.compile("\\b(\\d{6})\\b").matcher(m.getMessage());
+        if (matcher.find()) {
+          return matcher.group(1);
+        }
+      }
+    }
+    throw new IllegalStateException("No OTP found in SMS notifications for " + mobile);
+  }
+
+  @Test
+  void seedsSingleBankWithTwoSubOfficesFiveStaffAndNineAccounts() throws Exception {
+    assertThat(bankRepo.findByActiveTrueOrderByCodeAsc()).hasSize(2);
+    assertThat(staffRepo.count()).isEqualTo(5);
+    assertThat(accountRepo.count()).isGreaterThanOrEqualTo(9);
+
+    mockMvc.perform(get("/api/health"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ok").value(true))
+        .andExpect(jsonPath("$.features.passbook").value(false))
+        .andExpect(jsonPath("$.demoSmsMode").value("demo"));
+
+    // Customer lookup by 10-digit mobile returns masked identity without balance
+    mockMvc.perform(post("/api/kiosk/lookup")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"identifier\":\"9848011223\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.maskedAccount").value("XXXX XXXX 4521"))
+        .andExpect(jsonPath("$.bankCode").value("GSB-0142"))
+        .andExpect(jsonPath("$.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.balance").doesNotExist());
+
+    // Customer lookup by 12-digit account number also matches
+    mockMvc.perform(post("/api/kiosk/lookup")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"identifier\":\"123456784521\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.maskedMobile").value("XXXXXX1223"));
+  }
+
+  @Test
+  void onboardingVerificationWorkflowAndZoneRbacWithSmsAlert() throws Exception {
+    // 1. New user applies online without staff login
+    MvcResult regRes = mockMvc.perform(post("/api/onboarding/register")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "bankCode": "GSB-0142",
+                  "holderName": "KAVITHA RANI",
+                  "mobileNumber": "9876543210",
+                  "dateOfBirth": "1990-05-12",
+                  "address": "12-4 MARKET ROAD, RAMPUR 522001",
+                  "kycIdType": "AADHAAR",
+                  "kycIdLast4": "8899",
+                  "accountType": "SAVINGS",
+                  "initialDeposit": 2500.00,
+                  "preferredLang": "te"
+                }
+                """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"))
+        .andReturn();
+
+    long accountId = objectMapper.readTree(regRes.getResponse().getContentAsString()).get("accountId").asLong();
+
+    // Duplicate mobile registration rejected
+    mockMvc.perform(post("/api/onboarding/register")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "bankCode": "GSB-0142",
+                  "holderName": "DUPLICATE USER",
+                  "mobileNumber": "9876543210",
+                  "address": "12-4 ROAD, RAMPUR",
+                  "kycIdType": "AADHAAR",
+                  "kycIdLast4": "1111",
+                  "accountType": "SAVINGS",
+                  "initialDeposit": 1000.00,
+                  "preferredLang": "en"
+                }
+                """))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("DUPLICATE_MOBILE"));
+
+    // Officer cannot verify KYC (403)
+    Cookie officer1 = loginAs("officer.counter1", "Officer1@123");
+    mockMvc.perform(post("/api/staff/accounts/" + accountId + "/verify")
+            .cookie(officer1)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approve\":true,\"remarks\":\"Trying\"}"))
+        .andExpect(status().isForbidden());
+
+    // Sub-Manager of OFFICE_2 cannot verify Rampur (OFFICE_1) account (403)
+    Cookie subMgr2 = loginAs("submgr.office2", "SubMgr2@123");
+    mockMvc.perform(post("/api/staff/accounts/" + accountId + "/verify")
+            .cookie(subMgr2)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approve\":true,\"remarks\":\"Wrong office\"}"))
+        .andExpect(status().isForbidden());
+
+    // Sub-Manager of OFFICE_1 verifies -> account ACTIVE + VERIFIED SMS sent!
+    Cookie subMgr1 = loginAs("submgr.office1", "SubMgr1@123");
+    mockMvc.perform(post("/api/staff/accounts/" + accountId + "/verify")
+            .cookie(subMgr1)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approve\":true,\"remarks\":\"KYC documents verified\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.kycStatus").value("VERIFIED"));
+
+    List<SmsNotification> smsList = smsRepo.findTop15ByMobileNumberOrderByCreatedAtDesc("9876543210");
+    assertThat(smsList).anyMatch(s -> "KYC_VERIFIED".equals(s.getCategory()) && s.getMessage().contains("VERIFIED"));
+  }
+
+  @Test
+  void enforcesOtpHighValueMakerCheckerAndAtomicLedger() throws Exception {
+    BankAccount savitri = accountRepo.findByAccountNumber("123456784521").orElseThrow();
+    BigDecimal initialBalance = savitri.getBalance(); // 85,000.00
+
+    // 1. Unverified withdrawal fails with 403 OTP_REQUIRED
+    mockMvc.perform(post("/api/tickets")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"withdraw\",\"accountId\":" + savitri.getId()
+                + ",\"amount\":5000,\"lang\":\"te\"}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error").value("OTP_REQUIRED"));
+
+    // 2. Send OTP -> verify with wrong OTP -> verify with real OTP
+    MvcResult otpSendRes = mockMvc.perform(post("/api/otp/send")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"accountId\":" + savitri.getId() + ",\"purpose\":\"WITHDRAW\"}"))
+        .andExpect(status().isOk())
+        .andReturn();
+    String challengeId = objectMapper.readTree(otpSendRes.getResponse().getContentAsString()).get("challengeId").asText();
+
+    mockMvc.perform(post("/api/otp/verify")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"challengeId\":\"" + challengeId + "\",\"otp\":\"000000\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("OTP_INVALID"));
+
+    String realOtp = extractLastOtpForMobile(savitri.getMobileNumber());
+    MvcResult otpOk = mockMvc.perform(post("/api/otp/verify")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"challengeId\":\"" + challengeId + "\",\"otp\":\"" + realOtp + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.verified").value(true))
+        .andReturn();
+    String verificationToken = objectMapper.readTree(otpOk.getResponse().getContentAsString()).get("verificationToken").asText();
+
+    // 3. High-value withdrawal (60,000 > 50,000 threshold) enters PENDING_APPROVAL HIGH priority
+    MvcResult hvTicket = mockMvc.perform(post("/api/tickets")
+            .header("Idempotency-Key", "idem-hv-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"withdraw\",\"accountId\":" + savitri.getId()
+                + ",\"amount\":60000,\"otpVerificationToken\":\"" + verificationToken + "\",\"lang\":\"te\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
+        .andExpect(jsonPath("$.priority").value("HIGH"))
+        .andReturn();
+    JsonNode hvJson = objectMapper.readTree(hvTicket.getResponse().getContentAsString());
+    String ticketId = hvJson.get("id").asText();
+
+    // Reusing same OTP token fails!
+    mockMvc.perform(post("/api/tickets")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"withdraw\",\"accountId\":" + savitri.getId()
+                + ",\"amount\":1000,\"otpVerificationToken\":\"" + verificationToken + "\",\"lang\":\"te\"}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error").value("OTP_EXPIRED"));
+
+    // Officer cannot serve or approve PENDING_APPROVAL ticket
+    Cookie officer1 = loginAs("officer.counter1", "Officer1@123");
+    mockMvc.perform(post("/api/staff/tickets/" + ticketId + "/serve").cookie(officer1))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(post("/api/staff/tickets/" + ticketId + "/approve")
+            .cookie(officer1)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approve\":true}"))
+        .andExpect(status().isForbidden());
+
+    // Admin Bank Manager approves -> Officer serves payout -> Balance decremented atomically!
+    Cookie admin = loginAs("manager.admin", "Manager@123");
+    mockMvc.perform(post("/api/staff/tickets/" + ticketId + "/approve")
+            .cookie(admin)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approve\":true,\"remarks\":\"Verified high-value payout\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("APPROVED"));
+
+    mockMvc.perform(post("/api/staff/tickets/" + ticketId + "/serve").cookie(officer1))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SERVED"));
+
+    BankAccount reloaded = accountRepo.findById(savitri.getId()).orElseThrow();
+    assertThat(reloaded.getBalance()).isEqualByComparingTo(initialBalance.subtract(new BigDecimal("60000")));
+    assertThat(ledgerRepo.findTop20ByAccountIdOrderByCreatedAtDesc(savitri.getId())).isNotEmpty();
+  }
+
+  @Test
+  void enforcesAdminBoundariesBruteForceLockoutAndGeminiFallback() throws Exception {
+    Cookie officer = loginAs("officer.counter1", "Officer1@123");
+    Cookie subMgr = loginAs("submgr.office1", "SubMgr1@123");
+    Cookie admin = loginAs("manager.admin", "Manager@123");
+
+    // Admin endpoints blocked for Officer and Sub-Manager
+    mockMvc.perform(get("/api/admin/staff").cookie(officer)).andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/admin/audit-logs").cookie(subMgr)).andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/admin/staff").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(5));
+
+    // Brute force lockout on officer.counter2 after 5 failed attempts
+    for (int i = 0; i < 5; i++) {
+      mockMvc.perform(post("/api/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content("{\"username\":\"officer.counter2\",\"password\":\"WrongPass\"}"))
+          .andExpect(status().isUnauthorized());
+    }
+    mockMvc.perform(post("/api/auth/login")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"username\":\"officer.counter2\",\"password\":\"Officer2@123\"}"))
+        .andExpect(status().isLocked())
+        .andExpect(jsonPath("$.error").value("ACCOUNT_LOCKED"));
+
+    // Gemini disabled returns 503 KEY_NOT_SET cleanly
+    mockMvc.perform(post("/api/passbook")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"imageBase64\":\"ZmFrZQ==\",\"mimeType\":\"image/jpeg\"}"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.error").value("KEY_NOT_SET"));
+  }
+}

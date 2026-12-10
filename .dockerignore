@@ -2,6 +2,8 @@ node_modules
 package-lock.json
 dist
 dist-server
+backend/target
+.slipsaathi-h2-db*
 .env
 .env.*
 !.env.example

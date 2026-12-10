@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "vite",
     "dev:server": "tsx watch server/index.ts",
-    "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/index.js",
-    "start": "node dist-server/index.js",
+    "build": "vite build",
+    "start": "vite preview",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run src/",
     "format": "oxfmt"
   },
   "dependencies": {
