@@ -40,6 +40,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     String bucket = resolveBucket(path) + ":" + extractClientIp(request);
     long nowMinute = System.currentTimeMillis() / 60_000L;
+    if (counters.size() > 1000) {
+      counters.entrySet().removeIf(entry -> entry.getValue().minuteEpoch() < nowMinute - 1);
+    }
     WindowCounter counter = counters.compute(bucket, (_k, existing) -> {
       if (existing == null || existing.minuteEpoch() != nowMinute) {
         return new WindowCounter(nowMinute, new AtomicInteger(0));
@@ -78,10 +81,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
   }
 
   private String extractClientIp(HttpServletRequest request) {
-    String forwarded = request.getHeader("X-Forwarded-For");
-    if (forwarded != null && !forwarded.isBlank()) {
-      return forwarded.split(",")[0].trim();
-    }
     return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
   }
 }
