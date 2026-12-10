@@ -341,9 +341,34 @@ export function AdminStaffPortal({
               {stats.slipsToday}
             </p>
             {totalLangHits > 0 && (
-              <p className="mt-1 text-[12px] font-semibold tabular-nums text-[#64748B]">
-                TE {stats.byLang.te ?? 0} • HI {stats.byLang.hi ?? 0} • EN {stats.byLang.en ?? 0}
-              </p>
+              <div className="mt-2 space-y-1.5">
+                <div
+                  className="flex h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]"
+                  aria-label="Language distribution"
+                >
+                  {(
+                    [
+                      { key: "te", count: stats.byLang.te ?? 0, color: "bg-[#0A3678]" },
+                      { key: "hi", count: stats.byLang.hi ?? 0, color: "bg-[#D97706]" },
+                      { key: "en", count: stats.byLang.en ?? 0, color: "bg-[#0F766E]" },
+                      { key: "ta", count: stats.byLang.ta ?? 0, color: "bg-[#64748B]" },
+                    ] as const
+                  ).map((seg) =>
+                    seg.count > 0 ? (
+                      <div
+                        key={seg.key}
+                        className={seg.color}
+                        style={{ width: `${Math.round((seg.count / totalLangHits) * 100)}%` }}
+                        title={`${seg.key.toUpperCase()}: ${seg.count}`}
+                      />
+                    ) : null,
+                  )}
+                </div>
+                <p className="text-[12px] font-semibold tabular-nums text-[#64748B]">
+                  TE {stats.byLang.te ?? 0} • HI {stats.byLang.hi ?? 0} • EN {stats.byLang.en ?? 0}
+                  {(stats.byLang.ta ?? 0) > 0 ? ` • TA ${stats.byLang.ta}` : ""}
+                </p>
+              </div>
             )}
           </div>
           <div className="kiosk-card p-4">
