@@ -1,6 +1,7 @@
 package com.slipsaathi;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -13,7 +14,10 @@ import com.slipsaathi.repository.*;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -495,6 +500,75 @@ class SlipSaathiBankingTests {
     assertThat(reloaded.getBalance()).isEqualByComparingTo(initialBalance.subtract(new BigDecimal("10000")));
     assertThat(ledgerRepo.findTop20ByAccountIdOrderByCreatedAtDesc(sita.getId()))
         .hasSize(ledgerCountBefore + 1);
+  }
+
+  @Test
+  void duplicateTokenCannotBeSavedAndCreateTicketRetriesOnConflict() throws Exception {
+    Instant now = Instant.now();
+    TransactionTicket first = new TransactionTicket();
+    first.setId(UUID.randomUUID().toString());
+    first.setToken("A-001");
+    first.setTokenDay("2026-01-01");
+    first.setBranchCode("GSB-0142");
+    first.setZoneCode("OFFICE_1");
+    first.setTxType("help");
+    first.setPriority("STANDARD");
+    first.setLang("en");
+    first.setStatus("WAITING");
+    first.setCreatedAt(now);
+    first.setExpiresAt(now.plusSeconds(3600));
+    ticketRepo.saveAndFlush(first);
+
+    TransactionTicket duplicate = new TransactionTicket();
+    duplicate.setId(UUID.randomUUID().toString());
+    duplicate.setToken("A-001");
+    duplicate.setTokenDay("2026-01-01");
+    duplicate.setBranchCode("GSB-0142");
+    duplicate.setZoneCode("OFFICE_1");
+    duplicate.setTxType("help");
+    duplicate.setPriority("STANDARD");
+    duplicate.setLang("en");
+    duplicate.setStatus("WAITING");
+    duplicate.setCreatedAt(now);
+    duplicate.setExpiresAt(now.plusSeconds(3600));
+
+    assertThatThrownBy(() -> ticketRepo.saveAndFlush(duplicate))
+        .isInstanceOf(DataIntegrityViolationException.class);
+
+    // Seed a token one ahead of today's count so count+1 collides and forces createTicket to retry
+    String today = LocalDate.now(ZoneId.of("Asia/Kolkata")).toString();
+    long countBefore = ticketRepo.countByTokenDay(today);
+    String collidingToken = String.format("A-%03d", countBefore + 2);
+
+    TransactionTicket ahead = new TransactionTicket();
+    ahead.setId(UUID.randomUUID().toString());
+    ahead.setToken(collidingToken);
+    ahead.setTokenDay(today);
+    ahead.setBranchCode("GSB-0142");
+    ahead.setZoneCode("OFFICE_1");
+    ahead.setTxType("help");
+    ahead.setPriority("STANDARD");
+    ahead.setLang("en");
+    ahead.setStatus("WAITING");
+    ahead.setCreatedAt(now);
+    ahead.setExpiresAt(now.plusSeconds(3600));
+    ticketRepo.saveAndFlush(ahead);
+
+    MvcResult created = mockMvc.perform(post("/api/tickets")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"help\",\"helpCategory\":\"GENERAL\",\"lang\":\"en\"}"))
+        .andExpect(status().isCreated())
+        .andReturn();
+
+    String assignedId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+    String assignedToken = objectMapper.readTree(created.getResponse().getContentAsString()).get("token").asText();
+    assertThat(assignedToken).isNotEqualTo(collidingToken);
+    assertThat(assignedToken).isEqualTo(String.format("A-%03d", countBefore + 3));
+
+    // Clean up synthetic test tickets so today's token sequence stays contiguous for sibling tests
+    ticketRepo.deleteById(assignedId);
+    ticketRepo.deleteById(ahead.getId());
+    ticketRepo.deleteById(first.getId());
   }
 
   @Test

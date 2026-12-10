@@ -5,7 +5,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
-@Table(name = "transaction_tickets")
+@Table(
+    name = "transaction_tickets",
+    uniqueConstraints = @UniqueConstraint(name = "uq_tickets_token_day_token", columnNames = {"token_day", "token"}))
 public class TransactionTicket {
   @Id
   @Column(length = 36)

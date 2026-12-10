@@ -18,14 +18,19 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class TransactionService {
   private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
   private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("hh:mm a").withZone(IST);
+  private static final int MAX_TOKEN_RETRIES = 8;
 
   private final TransactionTicketRepository ticketRepo;
   private final BankAccountRepository accountRepo;
@@ -36,6 +41,7 @@ public class TransactionService {
   private final OnboardingService onboardingService;
   private final AuditService auditService;
   private final AppProperties properties;
+  private final TransactionTemplate requiresNewTx;
 
   public TransactionService(
       TransactionTicketRepository ticketRepo,
@@ -46,7 +52,8 @@ public class TransactionService {
       SmsService smsService,
       OnboardingService onboardingService,
       AuditService auditService,
-      AppProperties properties) {
+      AppProperties properties,
+      PlatformTransactionManager transactionManager) {
     this.ticketRepo = ticketRepo;
     this.accountRepo = accountRepo;
     this.bankRepo = bankRepo;
@@ -56,13 +63,33 @@ public class TransactionService {
     this.onboardingService = onboardingService;
     this.auditService = auditService;
     this.properties = properties;
+    this.requiresNewTx = new TransactionTemplate(transactionManager);
+    this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
-  @Transactional
   public CreateTicketResponse createTicket(CreateTicketRequest req, String idempotencyKey) {
     if (req.maskedAccount() != null && BankSecurityUtils.normalizeDigits(req.maskedAccount()).length() > 4) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "maskedAccount cannot contain more than 4 digits.");
     }
+
+    long[] nextMinSeq = {1L};
+    for (int attempt = 0; attempt < MAX_TOKEN_RETRIES; attempt++) {
+      try {
+        return requiresNewTx.execute(_status -> createTicketAttempt(req, idempotencyKey, nextMinSeq));
+      } catch (DataIntegrityViolationException ex) {
+        if (attempt == MAX_TOKEN_RETRIES - 1) {
+          throw new ApiException(HttpStatus.CONFLICT, "TOKEN_CONFLICT",
+              "Unable to assign a unique queue token. Please try again.");
+        }
+      }
+    }
+    throw new ApiException(HttpStatus.CONFLICT, "TOKEN_CONFLICT", "Unable to assign a unique queue token.");
+  }
+
+  private CreateTicketResponse createTicketAttempt(
+      CreateTicketRequest req,
+      String idempotencyKey,
+      long[] nextMinSeq) {
 
     if (idempotencyKey != null && !idempotencyKey.isBlank()) {
       Optional<TransactionTicket> existing = ticketRepo.findByIdempotencyKey(idempotencyKey.trim());
@@ -131,7 +158,8 @@ public class TransactionService {
     };
     String initialStatus = highValue ? "PENDING_APPROVAL" : "WAITING";
 
-    long seq = ticketRepo.countByTokenDay(today) + 1;
+    long seq = Math.max(ticketRepo.countByTokenDay(today) + 1, nextMinSeq[0]);
+    nextMinSeq[0] = seq + 1;
     String token = String.format("A-%03d", seq);
     Instant now = Instant.now();
 
@@ -159,7 +187,7 @@ public class TransactionService {
     ticket.setCreatedAt(now);
     ticket.setExpiresAt(now.plusSeconds(2 * 60 * 60L));
 
-    TransactionTicket saved = ticketRepo.save(ticket);
+    TransactionTicket saved = ticketRepo.saveAndFlush(ticket);
     return new CreateTicketResponse(saved.getId(), saved.getToken(), saved.getStatus(), saved.getPriority());
   }
 
