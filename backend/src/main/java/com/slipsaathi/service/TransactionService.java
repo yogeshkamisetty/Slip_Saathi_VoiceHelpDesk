@@ -220,11 +220,20 @@ public class TransactionService {
     if (!onboardingService.canActorAccessBranch(actor, ticket.getBranchCode())) {
       throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Ticket belongs to another sub-office.");
     }
+    if ("SERVED".equals(ticket.getStatus())) {
+      return toDto(ticket);
+    }
     if ("PENDING_APPROVAL".equals(ticket.getStatus())) {
       throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "High-value ticket must be approved by Manager/Sub-Manager first.");
     }
-    if ("SERVED".equals(ticket.getStatus())) {
-      return toDto(ticket);
+    if (!"WAITING".equals(ticket.getStatus()) && !"APPROVED".equals(ticket.getStatus())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TICKET_STATUS",
+          "Ticket cannot be served in status " + ticket.getStatus() + ".");
+    }
+    Instant now = Instant.now();
+    if (ticket.getExpiresAt() == null || !ticket.getExpiresAt().isAfter(now)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "TICKET_EXPIRED",
+          "Ticket has expired and cannot be served.");
     }
 
     if (ticket.getAccountId() != null && ticket.getAmount() != null && ticket.getAmount().compareTo(BigDecimal.ZERO) > 0) {
@@ -234,7 +243,6 @@ public class TransactionService {
       BigDecimal before = account.getBalance();
       BigDecimal amt = ticket.getAmount();
       String today = LocalDate.now(IST).toString();
-      Instant now = Instant.now();
 
       if ("deposit".equals(ticket.getTxType())) {
         BigDecimal after = before.add(amt);

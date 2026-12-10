@@ -8,9 +8,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slipsaathi.domain.BankAccount;
 import com.slipsaathi.domain.SmsNotification;
+import com.slipsaathi.domain.TransactionTicket;
 import com.slipsaathi.repository.*;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,9 +37,18 @@ class SlipSaathiBankingTests {
   @Autowired private BankAccountRepository accountRepo;
   @Autowired private SmsNotificationRepository smsRepo;
   @Autowired private LedgerEntryRepository ledgerRepo;
+  @Autowired private TransactionTicketRepository ticketRepo;
 
   private Cookie loginAs(String username, String password) throws Exception {
+    return loginAsFromIp(username, password, "127.0.0.1");
+  }
+
+  private Cookie loginAsFromIp(String username, String password, String remoteIp) throws Exception {
     MvcResult res = mockMvc.perform(post("/api/auth/login")
+            .with(req -> {
+              req.setRemoteAddr(remoteIp);
+              return req;
+            })
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
         .andExpect(status().isOk())
@@ -245,6 +256,112 @@ class SlipSaathiBankingTests {
     BankAccount reloaded = accountRepo.findById(savitri.getId()).orElseThrow();
     assertThat(reloaded.getBalance()).isEqualByComparingTo(initialBalance.subtract(new BigDecimal("60000")));
     assertThat(ledgerRepo.findTop20ByAccountIdOrderByCreatedAtDesc(savitri.getId())).isNotEmpty();
+  }
+
+  private String obtainOtpVerificationToken(BankAccount account, String purpose, String remoteIp) throws Exception {
+    MvcResult otpSendRes = mockMvc.perform(post("/api/otp/send")
+            .with(req -> {
+              req.setRemoteAddr(remoteIp);
+              return req;
+            })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"accountId\":" + account.getId() + ",\"purpose\":\"" + purpose + "\"}"))
+        .andExpect(status().isOk())
+        .andReturn();
+    String challengeId = objectMapper.readTree(otpSendRes.getResponse().getContentAsString()).get("challengeId").asText();
+    String realOtp = extractLastOtpForMobile(account.getMobileNumber());
+    MvcResult otpOk = mockMvc.perform(post("/api/otp/verify")
+            .with(req -> {
+              req.setRemoteAddr(remoteIp);
+              return req;
+            })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"challengeId\":\"" + challengeId + "\",\"otp\":\"" + realOtp + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.verified").value(true))
+        .andReturn();
+    return objectMapper.readTree(otpOk.getResponse().getContentAsString()).get("verificationToken").asText();
+  }
+
+  @Test
+  void refusesRejectedAndExpiredTicketsWhileServedReturnsUnchanged() throws Exception {
+    String clientIp = "10.0.1.1";
+    BankAccount ramesh = accountRepo.findByAccountNumber("123456781102").orElseThrow();
+    BigDecimal initialBalance = ramesh.getBalance();
+    Cookie admin = loginAsFromIp("manager.admin", "Manager@123", clientIp);
+    Cookie officer1 = loginAsFromIp("officer.counter1", "Officer1@123", clientIp);
+
+    // 1. High-value withdrawal rejected by manager must not be payable at counter
+    String rejectToken = obtainOtpVerificationToken(ramesh, "WITHDRAW", clientIp);
+    MvcResult rejectedCreate = mockMvc.perform(post("/api/tickets")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"withdraw\",\"accountId\":" + ramesh.getId()
+                + ",\"amount\":60000,\"otpVerificationToken\":\"" + rejectToken + "\",\"lang\":\"hi\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
+        .andReturn();
+    String rejectedTicketId = objectMapper.readTree(rejectedCreate.getResponse().getContentAsString()).get("id").asText();
+
+    mockMvc.perform(post("/api/staff/tickets/" + rejectedTicketId + "/approve")
+            .cookie(admin)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approve\":false,\"remarks\":\"Signature mismatch\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("REJECTED"));
+
+    mockMvc.perform(post("/api/staff/tickets/" + rejectedTicketId + "/serve").cookie(officer1))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("INVALID_TICKET_STATUS"));
+
+    assertThat(accountRepo.findById(ramesh.getId()).orElseThrow().getBalance())
+        .isEqualByComparingTo(initialBalance);
+
+    // 2. Expired WAITING withdrawal must be refused with balance unchanged
+    String expiredToken = obtainOtpVerificationToken(ramesh, "WITHDRAW", clientIp);
+    MvcResult expiredCreate = mockMvc.perform(post("/api/tickets")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"withdraw\",\"accountId\":" + ramesh.getId()
+                + ",\"amount\":5000,\"otpVerificationToken\":\"" + expiredToken + "\",\"lang\":\"hi\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("WAITING"))
+        .andReturn();
+    String expiredTicketId = objectMapper.readTree(expiredCreate.getResponse().getContentAsString()).get("id").asText();
+
+    TransactionTicket expiredTicket = ticketRepo.findById(expiredTicketId).orElseThrow();
+    expiredTicket.setExpiresAt(Instant.now().minusSeconds(60));
+    ticketRepo.save(expiredTicket);
+
+    mockMvc.perform(post("/api/staff/tickets/" + expiredTicketId + "/serve").cookie(officer1))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("TICKET_EXPIRED"));
+
+    assertThat(accountRepo.findById(ramesh.getId()).orElseThrow().getBalance())
+        .isEqualByComparingTo(initialBalance);
+
+    // 3. Already SERVED ticket returns unchanged without applying a second transaction
+    MvcResult depositCreate = mockMvc.perform(post("/api/tickets")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0142\",\"type\":\"deposit\",\"accountId\":" + ramesh.getId()
+                + ",\"amount\":1000,\"lang\":\"hi\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("WAITING"))
+        .andReturn();
+    String depositTicketId = objectMapper.readTree(depositCreate.getResponse().getContentAsString()).get("id").asText();
+
+    mockMvc.perform(post("/api/staff/tickets/" + depositTicketId + "/serve").cookie(officer1))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SERVED"));
+
+    BigDecimal afterDeposit = initialBalance.add(new BigDecimal("1000"));
+    assertThat(accountRepo.findById(ramesh.getId()).orElseThrow().getBalance())
+        .isEqualByComparingTo(afterDeposit);
+
+    mockMvc.perform(post("/api/staff/tickets/" + depositTicketId + "/serve").cookie(officer1))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SERVED"));
+
+    assertThat(accountRepo.findById(ramesh.getId()).orElseThrow().getBalance())
+        .isEqualByComparingTo(afterDeposit);
   }
 
   @Test
