@@ -576,6 +576,6 @@ export async function speak(
 export async function getDemoSms(mobile?: string): Promise<SmsNotificationView[]> {
   const query = mobile ? `?mobile=${encodeURIComponent(mobile)}` : "";
   const res = await fetch(apiUrl(`/api/demo/sms${query}`), { credentials: "include" });
-  if (!res.ok) return [];
+  if (!res.ok) throw await parseError(res);
   return (await res.json()) as SmsNotificationView[];
 }

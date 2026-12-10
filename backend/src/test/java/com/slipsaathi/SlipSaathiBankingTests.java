@@ -418,6 +418,27 @@ class SlipSaathiBankingTests {
   }
 
   @Test
+  void requiresStaffLoginForDemoSmsInbox() throws Exception {
+    String clientIp = "10.0.1.3";
+    mockMvc.perform(get("/api/demo/sms")
+            .with(req -> {
+              req.setRemoteAddr(clientIp);
+              return req;
+            }))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+
+    Cookie officer = loginAsFromIp("officer.counter1", "Officer1@123", clientIp);
+    mockMvc.perform(get("/api/demo/sms")
+            .with(req -> {
+              req.setRemoteAddr(clientIp);
+              return req;
+            })
+            .cookie(officer))
+        .andExpect(status().isOk());
+  }
+
+  @Test
   void enforcesAdminBoundariesBruteForceLockoutAndGeminiFallback() throws Exception {
     Cookie officer = loginAs("officer.counter1", "Officer1@123");
     Cookie subMgr = loginAs("submgr.office1", "SubMgr1@123");

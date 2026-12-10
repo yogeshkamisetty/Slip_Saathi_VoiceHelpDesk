@@ -1,6 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
-import { getDemoSms, type SmsNotificationView } from "../api";
+import { ApiHttpError, getDemoSms, type SmsNotificationView } from "../api";
 import { Icon } from "./Icon";
+
+/**
+ * Formats Demo SMS inbox errors, highlighting staff-login requirements on 401/403.
+ */
+export function formatDemoSmsError(err: unknown): string {
+  if (err instanceof ApiHttpError) {
+    if (err.status === 401 || err.status === 403) {
+      return "Staff login required to view simulated SMS messages. Please log in to the Staff Portal in this browser first.";
+    }
+    if (err.status === 404) {
+      return err.serverMessage || "Simulated SMS inbox is disabled.";
+    }
+  }
+  return err instanceof Error && err.message
+    ? err.message
+    : "Unable to load simulated SMS messages.";
+}
 
 export interface DemoSmsDrawerProps {
   open: boolean;
@@ -12,6 +29,7 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
   const [mobile, setMobile] = useState(initialMobile || "");
   const [messages, setMessages] = useState<SmsNotificationView[]>([]);
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialMobile) setMobile(initialMobile);
@@ -19,9 +37,13 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setErrorMessage(null);
     try {
       const list = await getDemoSms(mobile.trim() || undefined);
       setMessages(list);
+    } catch (err) {
+      setMessages([]);
+      setErrorMessage(formatDemoSmsError(err));
     } finally {
       setLoading(false);
     }
@@ -76,7 +98,14 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
         </div>
 
         <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-1">
-          {messages.length === 0 ? (
+          {errorMessage ? (
+            <div
+              role="alert"
+              className="rounded-[14px] border-2 border-[#F59E0B] bg-[#FEF3C7] p-4 text-[16px] font-semibold text-[#92400E]"
+            >
+              {errorMessage}
+            </div>
+          ) : messages.length === 0 ? (
             <p className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 text-center text-[16px] text-[#4B5563]">
               No SMS messages dispatched yet.
             </p>

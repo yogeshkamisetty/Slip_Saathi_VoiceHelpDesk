@@ -79,11 +79,10 @@ public class SecurityConfig {
             // Public health, auth, kiosk lookup, onboarding, OTP, media & tickets creation
             .requestMatchers("/api/health", "/api/auth/**", "/api/banks/**").permitAll()
             .requestMatchers("/api/kiosk/**", "/api/otp/**", "/api/onboarding/**").permitAll()
-            .requestMatchers("/api/demo/**").permitAll()
             .requestMatchers(HttpMethod.POST, "/api/tickets", "/api/metrics", "/api/passbook", "/api/speak").permitAll()
             // Role-protected Admin & Staff APIs
             .requestMatchers("/api/admin/**").hasRole("ADMIN")
-            .requestMatchers("/api/staff/**", "/api/tickets", "/api/tickets/**", "/api/metrics")
+            .requestMatchers("/api/staff/**", "/api/demo/**", "/api/tickets", "/api/tickets/**", "/api/metrics")
                 .hasAnyRole("ADMIN", "SUB_MANAGER", "OFFICER")
             .requestMatchers("/api/**").authenticated()
             // Frontend SPA routes & static assets
