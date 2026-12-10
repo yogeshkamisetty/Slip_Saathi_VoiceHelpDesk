@@ -572,6 +572,45 @@ class SlipSaathiBankingTests {
   }
 
   @Test
+  void addressChangeAppliesOnlyWhenStaffServesTicket() throws Exception {
+    String clientIp = "10.0.1.5";
+    BankAccount nageswara = accountRepo.findByAccountNumber("123456785510").orElseThrow();
+    String originalAddress = nageswara.getAddress();
+    String updatedAddress = "99-1 NEW COLONY, TENALI 522201";
+
+    String token = obtainOtpVerificationToken(nageswara, "ADDRESS_CHANGE", clientIp);
+    MvcResult created = mockMvc.perform(post("/api/tickets")
+            .with(req -> {
+              req.setRemoteAddr(clientIp);
+              return req;
+            })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"GSB-0143\",\"type\":\"address\",\"accountId\":" + nageswara.getId()
+                + ",\"newAddress\":\"" + updatedAddress + "\",\"otpVerificationToken\":\"" + token + "\",\"lang\":\"te\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("WAITING"))
+        .andReturn();
+    String ticketId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+    // Address must remain unchanged before staff serves the ticket
+    assertThat(accountRepo.findById(nageswara.getId()).orElseThrow().getAddress())
+        .isEqualTo(originalAddress);
+
+    Cookie subMgr2 = loginAsFromIp("submgr.office2", "SubMgr2@123", clientIp);
+    mockMvc.perform(post("/api/staff/tickets/" + ticketId + "/serve")
+            .with(req -> {
+              req.setRemoteAddr(clientIp);
+              return req;
+            })
+            .cookie(subMgr2))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SERVED"));
+
+    assertThat(accountRepo.findById(nageswara.getId()).orElseThrow().getAddress())
+        .isEqualTo(updatedAddress);
+  }
+
+  @Test
   void enforcesAdminBoundariesBruteForceLockoutAndGeminiFallback() throws Exception {
     Cookie officer = loginAs("officer.counter1", "Officer1@123");
     Cookie subMgr = loginAs("submgr.office1", "SubMgr1@123");

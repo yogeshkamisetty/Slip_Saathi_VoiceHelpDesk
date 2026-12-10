@@ -52,6 +52,9 @@ public class TransactionTicket {
   @Column(name = "fd_tenure", length = 32)
   private String fdTenure;
 
+  @Column(name = "new_address", length = 300)
+  private String newAddress;
+
   @Column(nullable = false, length = 8)
   private String lang;
 
@@ -101,6 +104,8 @@ public class TransactionTicket {
   public void setAmount(BigDecimal amount) { this.amount = amount; }
   public String getFdTenure() { return fdTenure; }
   public void setFdTenure(String fdTenure) { this.fdTenure = fdTenure; }
+  public String getNewAddress() { return newAddress; }
+  public void setNewAddress(String newAddress) { this.newAddress = newAddress; }
   public String getLang() { return lang; }
   public void setLang(String lang) { this.lang = lang; }
   public String getStatus() { return status; }

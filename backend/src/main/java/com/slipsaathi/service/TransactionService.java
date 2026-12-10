@@ -141,12 +141,9 @@ public class TransactionService {
       }
     }
 
-    if ("address".equals(txType) && linkedAccount != null && req.newAddress() != null && !req.newAddress().isBlank()) {
-      linkedAccount.setAddress(req.newAddress().trim().toUpperCase());
-      accountRepo.save(linkedAccount);
-      auditService.log("KIOSK_USER", "CUSTOMER", "ADDRESS_UPDATED", "ACCOUNT", String.valueOf(linkedAccount.getId()),
-          "Verified via mobile OTP");
-    }
+    String pendingNewAddress = ("address".equals(txType) && req.newAddress() != null && !req.newAddress().isBlank())
+        ? req.newAddress().trim().toUpperCase()
+        : null;
 
     boolean highValue = "withdraw".equals(txType)
         && amount.compareTo(properties.banking().highValueApprovalThreshold()) > 0;
@@ -180,6 +177,7 @@ public class TransactionService {
     ticket.setCustomerName(linkedAccount != null ? linkedAccount.getHolderName() : req.name());
     ticket.setAmount(req.amount());
     ticket.setFdTenure(req.fdTenure());
+    ticket.setNewAddress(pendingNewAddress);
     ticket.setLang(req.lang());
     ticket.setStatus(initialStatus);
     ticket.setOtpVerified(otpVerified);
@@ -294,6 +292,18 @@ public class TransactionService {
             "fd".equals(ticket.getTxType()) ? "FD Booked" : "Withdrawn", amt,
             BankSecurityUtils.maskAccount(account.getAccountNumber()), after);
       }
+    }
+
+    if ("address".equals(ticket.getTxType())
+        && ticket.getAccountId() != null
+        && ticket.getNewAddress() != null
+        && !ticket.getNewAddress().isBlank()) {
+      BankAccount account = accountRepo.findByIdForUpdate(ticket.getAccountId())
+          .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Account not found."));
+      account.setAddress(ticket.getNewAddress().trim().toUpperCase());
+      accountRepo.save(account);
+      auditService.log(actor.username(), actor.role().name(), "ADDRESS_UPDATED", "ACCOUNT",
+          String.valueOf(account.getId()), "Ticket " + ticket.getToken() + " served");
     }
 
     ticket.setStatus("SERVED");
