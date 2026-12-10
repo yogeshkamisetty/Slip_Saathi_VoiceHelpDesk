@@ -9,8 +9,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slipsaathi.domain.BankAccount;
 import com.slipsaathi.domain.SmsNotification;
+import com.slipsaathi.domain.StaffRole;
 import com.slipsaathi.domain.TransactionTicket;
 import com.slipsaathi.repository.*;
+import com.slipsaathi.security.StaffPrincipal;
+import com.slipsaathi.service.OnboardingService;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -50,6 +53,7 @@ class SlipSaathiBankingTests {
   @Autowired private LedgerEntryRepository ledgerRepo;
   @Autowired private TransactionTicketRepository ticketRepo;
   @Autowired private TransactionTemplate transactionTemplate;
+  @Autowired private OnboardingService onboardingService;
 
   private Cookie loginAs(String username, String password) throws Exception {
     return loginAsFromIp(username, password, "127.0.0.1");
@@ -608,6 +612,43 @@ class SlipSaathiBankingTests {
 
     assertThat(accountRepo.findById(nageswara.getId()).orElseThrow().getAddress())
         .isEqualTo(updatedAddress);
+  }
+
+  @Test
+  void subManagerSeesOwnOfficeLedgerOnlyAndUnknownBranchIsRefused() throws Exception {
+    String clientIp = "10.0.1.6";
+    BankAccount office1Acc = accountRepo.findByAccountNumber("123456784521").orElseThrow();
+    BankAccount office2Acc = accountRepo.findByAccountNumber("123456783306").orElseThrow();
+
+    Cookie subMgr1 = loginAsFromIp("submgr.office1", "SubMgr1@123", clientIp);
+    MvcResult ledger1 = mockMvc.perform(get("/api/staff/ledger")
+            .with(req -> {
+              req.setRemoteAddr(clientIp);
+              return req;
+            })
+            .cookie(subMgr1))
+        .andExpect(status().isOk())
+        .andReturn();
+    JsonNode entries1 = objectMapper.readTree(ledger1.getResponse().getContentAsString());
+    List<Long> accountIds1 = new java.util.ArrayList<>();
+    for (JsonNode row : entries1) {
+      accountIds1.add(row.get("accountId").asLong());
+    }
+    assertThat(accountIds1).contains(office1Acc.getId());
+    assertThat(accountIds1).doesNotContain(office2Acc.getId());
+
+    // Unknown branch is refused at ticket creation and in branch access check
+    mockMvc.perform(post("/api/tickets")
+            .with(req -> {
+              req.setRemoteAddr(clientIp);
+              return req;
+            })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"UNKNOWN-999\",\"type\":\"help\",\"helpCategory\":\"GENERAL\",\"lang\":\"en\"}"))
+        .andExpect(status().isBadRequest());
+
+    StaffPrincipal subMgr1Principal = new StaffPrincipal("submgr.office1", StaffRole.SUB_MANAGER, "OFFICE_1", "Sub-Manager 1");
+    assertThat(onboardingService.canActorAccessBranch(subMgr1Principal, "UNKNOWN-999")).isFalse();
   }
 
   @Test

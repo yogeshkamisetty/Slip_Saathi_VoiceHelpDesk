@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -99,8 +100,10 @@ public class TransactionService {
       }
     }
 
-    BankBranch branch = bankRepo.findByCode(req.branchCode().trim()).orElse(null);
-    String zoneCode = branch != null ? branch.getZoneCode() : "OFFICE_1";
+    BankBranch branch = bankRepo.findByCode(req.branchCode().trim())
+        .filter(BankBranch::isActive)
+        .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Selected branch does not exist."));
+    String zoneCode = branch.getZoneCode();
     String txType = req.type();
 
     BankAccount linkedAccount = null;
@@ -316,8 +319,11 @@ public class TransactionService {
   }
 
   @Transactional(readOnly = true)
-  public List<LedgerEntryDto> listRecentLedger() {
-    return ledgerRepo.findTop50ByOrderByCreatedAtDesc().stream()
+  public List<LedgerEntryDto> listRecentLedger(StaffPrincipal actor) {
+    List<LedgerEntry> entries = (actor.role() == StaffRole.ADMIN || "ALL".equalsIgnoreCase(actor.zoneCode()))
+        ? ledgerRepo.findTop50ByOrderByCreatedAtDesc()
+        : ledgerRepo.findRecentByZoneCode(actor.zoneCode(), PageRequest.of(0, 50));
+    return entries.stream()
         .map(l -> new LedgerEntryDto(
             l.getId(), l.getAccountId(), l.getEntryType(), l.getAmount(),
             l.getBalanceBefore(), l.getBalanceAfter(), l.getDescription(), l.getPerformedBy(), l.getCreatedAt()))

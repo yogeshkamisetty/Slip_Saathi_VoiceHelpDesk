@@ -85,7 +85,7 @@ public class StaffController {
 
   @GetMapping("/staff/ledger")
   @PreAuthorize("hasAnyRole('ADMIN','SUB_MANAGER')")
-  public List<LedgerEntryDto> getLedger() {
-    return transactionService.listRecentLedger();
+  public List<LedgerEntryDto> getLedger(@AuthenticationPrincipal StaffPrincipal principal) {
+    return transactionService.listRecentLedger(principal);
   }
 }

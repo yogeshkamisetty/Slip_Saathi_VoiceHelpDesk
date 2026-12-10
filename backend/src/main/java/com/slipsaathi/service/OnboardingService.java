@@ -240,9 +240,13 @@ public class OnboardingService {
     if (actor.role() == StaffRole.ADMIN || "ALL".equalsIgnoreCase(actor.zoneCode())) {
       return true;
     }
-    return bankRepo.findByCode(bankCode)
+    if (bankCode == null || bankCode.isBlank()) {
+      return false;
+    }
+    return bankRepo.findByCode(bankCode.trim())
+        .filter(BankBranch::isActive)
         .map(b -> b.getZoneCode().equalsIgnoreCase(actor.zoneCode()))
-        .orElse(true);
+        .orElse(false);
   }
 
   private String generateUniqueAccountNumber(String branchCode) {
