@@ -9,10 +9,12 @@ export {
 export { DemoSwitcher, type DemoScreenId } from "./DemoSwitcher";
 export { Icon, type IconName, type IconProps } from "./Icon";
 export { Keypad, type KeypadProps } from "./Keypad";
+export { KioskUtilityBar, type KioskUtilityBarProps } from "./KioskUtilityBar";
 export { LanguageScreen, type LanguageChoice, type LanguageScreenProps } from "./LanguageScreen";
 export { MicButton, type MicButtonProps } from "./MicButton";
 export { NotesEditor, type NotesEditorProps } from "./NotesEditor";
 export { PassbookCapture, type PassbookCaptureProps } from "./PassbookCapture";
+export { PurposeScreen, type PurposeScreenProps } from "./PurposeScreen";
 export { SafetyBanner, type SafetyBannerProps } from "./SafetyBanner";
 export { SettingsDialog, type SettingsDialogProps } from "./SettingsDialog";
 export { SlipPrint, type SlipPrintProps } from "./SlipPrint";

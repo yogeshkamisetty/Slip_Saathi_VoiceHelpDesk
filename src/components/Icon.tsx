@@ -21,7 +21,12 @@ export type IconName =
   | "backspace"
   | "close"
   | "clock"
-  | "keypad";
+  | "keypad"
+  | "shield"
+  | "search"
+  | "refresh"
+  | "lock"
+  | "logout";
 
 export interface IconProps {
   name: IconName;
@@ -216,6 +221,39 @@ export function Icon({ name, size = 36, className }: IconProps) {
       <>
         <rect x="4" y="3" width="16" height="18" rx="2" />
         <path d="M8 7h.01M12 7h.01M16 7h.01M8 11.5h.01M12 11.5h.01M16 11.5h.01M8 16h.01M12 16h.01M16 16h.01" />
+      </>
+    ),
+    shield: (
+      <>
+        <path d="M12 3 4.5 6.2v5.6c0 4.6 3.2 8.2 7.5 9.2 4.3-1 7.5-4.6 7.5-9.2V6.2z" />
+        <path d="m9 12 2 2 4-4" />
+      </>
+    ),
+    search: (
+      <>
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 4.5 4.5" />
+      </>
+    ),
+    refresh: (
+      <>
+        <path d="M20 11a8 8 0 0 0-14.3-4.7L4 8.5" />
+        <path d="M4 4v4.5h4.5" />
+        <path d="M4 13a8 8 0 0 0 14.3 4.7L20 15.5" />
+        <path d="M20 20v-4.5h-4.5" />
+      </>
+    ),
+    lock: (
+      <>
+        <rect x="5" y="11" width="14" height="9" rx="2" />
+        <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+      </>
+    ),
+    logout: (
+      <>
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <path d="m16 17 5-5-5-5" />
+        <path d="M21 12H9" />
       </>
     ),
   };

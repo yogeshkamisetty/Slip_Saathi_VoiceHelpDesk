@@ -35,6 +35,15 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
     if (initialMobile) setMobile(initialMobile);
   }, [initialMobile]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
@@ -58,42 +67,43 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex justify-end bg-black/40">
+    <div className="fixed inset-0 z-[60] flex justify-end bg-slate-950/50 backdrop-blur-xs">
       <aside
-        aria-label="Demo Mobile SMS Inbox"
-        className="flex h-full w-full max-w-md flex-col border-l-4 border-[#0B3D91] bg-[#FFFBF5] p-5 shadow-2xl"
+        aria-label="Simulated Mobile SMS Inbox"
+        className="flex h-full w-full max-w-md flex-col border-l-4 border-[#0A3678] bg-[#FBF8F1] p-5 shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b-2 border-[#E5E7EB] pb-3">
+        <div className="flex items-center justify-between border-b border-[#DCE4EE] pb-3.5">
           <div>
-            <h2 className="text-[22px] font-black text-[#0B3D91]">Demo Mobile SMS Inbox</h2>
-            <p className="text-[14px] font-semibold text-[#4B5563]">
-              Simulated gateway for OTP &amp; Account Verified alerts
+            <h2 className="text-[21px] font-black text-[#0A3678]">Simulated Mobile SMS Inbox</h2>
+            <p className="text-[14px] font-semibold text-[#475569]">
+              Staff-only simulated gateway for OTP &amp; Account Verified alerts
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-[12px] border border-[#CBD5E1] bg-white p-2 text-[#111827]"
+            className="kiosk-focus rounded-[12px] border border-[#CBD5E1] bg-white p-2 text-[#111827] hover:border-[#0A3678]"
             aria-label="Close SMS Inbox"
           >
-            <Icon name="close" size={24} />
+            <Icon name="close" size={22} />
           </button>
         </div>
 
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3.5 flex gap-2">
           <input
             type="text"
             value={mobile}
             onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
             placeholder="Filter mobile (or leave blank for all)"
-            className="min-h-11 flex-1 rounded-[12px] border border-[#94A3B8] bg-white px-3 text-[16px]"
+            className="kiosk-focus min-h-11 flex-1 rounded-[12px] border border-[#CBD5E1] bg-white px-3 text-[15px] font-semibold tabular-nums"
           />
           <button
             type="button"
             onClick={() => void refresh()}
-            className="rounded-[12px] bg-[#0B3D91] px-4 py-2 font-bold text-white"
+            className="kiosk-focus-on-primary flex min-h-11 items-center gap-1.5 rounded-[12px] bg-[#0A3678] px-4 py-2 text-[15px] font-bold text-white hover:bg-[#08295C]"
           >
-            {loading ? "…" : "Refresh"}
+            <Icon name="refresh" size={16} />
+            <span>{loading ? "…" : "Refresh"}</span>
           </button>
         </div>
 
@@ -101,30 +111,38 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
           {errorMessage ? (
             <div
               role="alert"
-              className="rounded-[14px] border-2 border-[#F59E0B] bg-[#FEF3C7] p-4 text-[16px] font-semibold text-[#92400E]"
+              className="rounded-[14px] border-2 border-[#F59E0B] bg-[#FEF3C7] p-4 text-[15px] font-semibold text-[#92400E]"
             >
               {errorMessage}
             </div>
           ) : messages.length === 0 ? (
-            <p className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 text-center text-[16px] text-[#4B5563]">
-              No SMS messages dispatched yet.
+            <p className="rounded-[14px] border border-[#DCE4EE] bg-white p-5 text-center text-[15px] font-medium text-[#475569]">
+              No simulated SMS messages dispatched yet.
             </p>
           ) : (
             messages.map((m) => (
               <div
                 key={m.id}
-                className="rounded-[14px] border-2 border-[#E5E7EB] bg-white p-3.5 shadow-xs"
+                className="rounded-[14px] border border-[#DCE4EE] bg-white p-3.5 shadow-2xs"
               >
-                <div className="flex items-center justify-between text-[13px] font-bold">
-                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[#0B3D91]">
+                <div className="flex items-center justify-between gap-2 text-[12px] font-bold">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 ${
+                      m.category === "OTP"
+                        ? "bg-[#FEF3C7] text-[#92400E]"
+                        : m.category === "KYC_VERIFIED"
+                          ? "bg-[#F0FDF4] text-[#15803D]"
+                          : "bg-[#EBF2FD] text-[#0A3678]"
+                    }`}
+                  >
                     {m.category}
                   </span>
-                  <span className="text-[#4B5563]">To: {m.maskedMobile}</span>
+                  <span className="tabular-nums text-[#475569]">To: {m.maskedMobile}</span>
                 </div>
-                <p className="mt-2 break-words text-[16px] font-semibold text-[#111827]">
+                <p className="mt-2 break-words text-[15px] font-semibold text-[#0F172A]">
                   {m.message}
                 </p>
-                <p className="mt-1 text-[12px] text-[#6B7280]">
+                <p className="mt-1.5 text-[12px] tabular-nums text-[#64748B]">
                   {m.deliveryStatus} • {new Date(m.createdAt).toLocaleTimeString()}
                 </p>
               </div>

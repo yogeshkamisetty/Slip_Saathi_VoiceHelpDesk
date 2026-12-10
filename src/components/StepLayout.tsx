@@ -13,6 +13,7 @@ export interface StepLayoutProps {
   micState: MicState;
   transcript: string;
   errorText?: string;
+  branchLabel?: string;
   onMic: () => void;
   onRepeat: () => void;
   onCallStaff: () => void;
@@ -41,6 +42,7 @@ export function StepLayout({
   micState,
   transcript,
   errorText,
+  branchLabel,
   onMic,
   onRepeat,
   onCallStaff,
@@ -60,59 +62,77 @@ export function StepLayout({
   const callStaffLabel = translateLabel(t, "callStaff", "Call staff");
   const micStatusLabel = translateLabel(t, `mic.${micState}`, MIC_FALLBACKS[micState]);
 
+  const progressPct = Math.min(100, Math.max(8, Math.round((step / Math.max(1, totalSteps)) * 100)));
+
   return (
-    <div className="flex min-h-[calc(100vh-64px)] flex-1 flex-col bg-[#FFFBF5] text-[#111827]">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-[#E5E7EB] bg-white px-4 py-3 md:px-8">
-        <div className="flex flex-wrap items-center gap-3">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="kiosk-focus flex min-h-16 min-w-16 items-center gap-2 rounded-[20px] border-2 border-[#0B3D91] bg-white px-4 py-2 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
-            >
-              <Icon name="back" size={28} />
-              <span>{backLabel}</span>
-            </button>
-          )}
-          <div className="px-1">
-            <p className="text-[20px] font-bold leading-snug text-[#0B3D91]">{appName}</p>
-            <p className="text-[20px] font-semibold leading-snug text-[#4B5563]">{stepLabel}</p>
+    <div className="flex flex-1 flex-col text-[#111827]">
+      <header className="sticky top-0 z-20 border-b border-[#DCE4EE] bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1140px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
+          <div className="flex flex-wrap items-center gap-3">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="kiosk-focus flex min-h-14 min-w-14 items-center gap-2 rounded-[16px] border-2 border-[#0A3678] bg-white px-4 py-2 text-[19px] font-bold text-[#0A3678] transition-colors hover:bg-[#EBF2FD]"
+              >
+                <Icon name="back" size={24} />
+                <span>{backLabel}</span>
+              </button>
+            )}
+            <div className="px-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[19px] font-black leading-snug text-[#0A3678]">{appName}</p>
+                <span className="rounded-full bg-[#EBF2FD] px-3 py-0.5 text-[15px] font-bold text-[#0A3678]">
+                  {stepLabel}
+                </span>
+              </div>
+              {branchLabel && (
+                <p className="mt-0.5 text-[14px] font-semibold text-[#475569]">{branchLabel}</p>
+              )}
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={settingsLabel}
+            className="kiosk-focus flex min-h-14 min-w-14 items-center gap-2 rounded-[16px] border-2 border-[#DCE4EE] bg-white px-4 py-2 text-[18px] font-bold text-[#0A3678] transition-colors hover:border-[#0A3678] hover:bg-[#EBF2FD]"
+          >
+            <Icon name="settings" size={24} />
+            <span className="hidden sm:inline">{settingsLabel}</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          aria-label={settingsLabel}
-          className="kiosk-focus flex min-h-16 min-w-16 items-center gap-2 rounded-[20px] border-2 border-[#E5E7EB] bg-white px-4 py-2 text-[20px] font-bold text-[#0B3D91] hover:border-[#0B3D91]"
-        >
-          <Icon name="settings" size={28} />
-          <span className="hidden sm:inline">{settingsLabel}</span>
-        </button>
+        <div className="h-1.5 w-full bg-[#E2E8F0]" aria-hidden="true">
+          <div
+            className="h-full bg-gradient-to-r from-[#0A3678] to-[#D97706] transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-[1040px] flex-1 flex-col items-center px-4 py-8 md:px-10 md:py-10">
-        <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-[20px] border-2 border-[#0B3D91] bg-white text-[#0B3D91]">
-          <Icon name={icon} size={46} />
+      <div className="kiosk-step-enter mx-auto flex w-full max-w-[1060px] flex-1 flex-col items-center px-4 py-7 md:px-10 md:py-9">
+        <div className="mb-4 flex h-18 w-18 items-center justify-center rounded-[20px] border-2 border-[#DCE4EE] bg-white text-[#0A3678] shadow-xs">
+          <Icon name={icon} size={40} />
         </div>
 
         <h1
-          className={`max-w-4xl break-words text-center font-bold leading-[1.28] text-[#111827] ${
-            enlargeQuestion ? "text-[42px] md:text-[56px]" : "text-[36px] md:text-[52px]"
+          className={`max-w-4xl break-words text-center font-black leading-[1.24] text-[#0F172A] ${
+            enlargeQuestion ? "text-[38px] md:text-[52px]" : "text-[32px] md:text-[46px]"
           }`}
         >
           {question}
         </h1>
 
-        {children && <div className="mt-8 w-full">{children}</div>}
+        {children && <div className="mt-7 w-full">{children}</div>}
 
-        <div className="mt-auto flex w-full flex-col items-center pt-10">
+        <div className="mt-auto flex w-full flex-col items-center pt-9">
           {errorText && (
             <div
               role="alert"
-              className="mb-6 flex w-full max-w-2xl items-center justify-center gap-3 rounded-[20px] border-2 border-[#B91C1C] bg-[#FEF2F2] px-6 py-4 text-center text-[22px] font-bold leading-snug text-[#B91C1C]"
+              className="mb-5 flex w-full max-w-2xl items-center justify-center gap-3 rounded-[18px] border-2 border-[#B91C1C] bg-[#FEF2F2] px-6 py-4 text-center text-[20px] font-bold leading-snug text-[#B91C1C] shadow-xs"
             >
-              <Icon name="warning" size={30} className="shrink-0" />
+              <Icon name="warning" size={28} className="shrink-0" />
               <span className="break-words">{errorText}</span>
             </div>
           )}
@@ -121,8 +141,8 @@ export function StepLayout({
             <div
               role="status"
               aria-live="polite"
-              className={`mb-6 w-full max-w-2xl rounded-[20px] border-2 bg-white px-6 py-4 text-center text-[22px] font-semibold leading-snug text-[#111827] ${
-                micState === "listening" ? "border-[#F59E0B]" : "border-[#0B3D91]"
+              className={`mb-5 w-full max-w-2xl rounded-[18px] border-2 bg-white px-6 py-3.5 text-center text-[20px] font-semibold leading-snug text-[#111827] shadow-xs ${
+                micState === "listening" ? "border-[#F59E0B]" : "border-[#0A3678]"
               }`}
             >
               <span className="break-words">{transcript}</span>
@@ -131,22 +151,22 @@ export function StepLayout({
 
           <MicButton micState={micState} statusLabel={micStatusLabel} onClick={onMic} />
 
-          <div className="mt-8 flex w-full flex-wrap items-center justify-center gap-4">
+          <div className="mt-7 flex w-full flex-wrap items-center justify-center gap-3.5">
             <button
               type="button"
               onClick={onRepeat}
-              className="kiosk-focus flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-4 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+              className="kiosk-focus flex min-h-14 items-center justify-center gap-2.5 rounded-[18px] border-2 border-[#0A3678] bg-white px-5 py-3 text-[19px] font-bold text-[#0A3678] transition-colors hover:bg-[#EBF2FD]"
             >
-              <Icon name="repeat" size={28} className="shrink-0" />
+              <Icon name="repeat" size={24} className="shrink-0" />
               <span className="break-words">{repeatLabel}</span>
             </button>
 
             <button
               type="button"
               onClick={onCallStaff}
-              className="kiosk-focus flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-4 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+              className="kiosk-focus flex min-h-14 items-center justify-center gap-2.5 rounded-[18px] border-2 border-[#0A3678] bg-white px-5 py-3 text-[19px] font-bold text-[#0A3678] transition-colors hover:bg-[#EBF2FD]"
             >
-              <Icon name="staff" size={28} className="shrink-0" />
+              <Icon name="staff" size={24} className="shrink-0" />
               <span className="break-words">{callStaffLabel}</span>
             </button>
           </div>

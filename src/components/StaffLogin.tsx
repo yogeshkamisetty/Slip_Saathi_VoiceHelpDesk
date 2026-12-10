@@ -12,84 +12,112 @@ export function StaffLogin({ onSubmit, error, busy }: StaffLoginProps) {
   const [password, setPassword] = useState("");
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#FFFBF5] p-6 text-[#111827]">
-      <div className="w-full max-w-xl space-y-5">
+    <main className="flex min-h-screen items-center justify-center px-4 py-16 text-[#111827] md:px-6">
+      <div className="kiosk-step-enter w-full max-w-lg space-y-5">
         <form
           onSubmit={(event) => {
             event.preventDefault();
             onSubmit(username.trim(), password);
           }}
-          className="rounded-[24px] border-2 border-[#E5E7EB] bg-white p-6 shadow-sm md:p-8"
+          className="kiosk-card overflow-hidden border-[#0A3678]/25!"
         >
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-[18px] border-2 border-[#0B3D91] bg-[#EFF6FF] text-[#0B3D91]">
-              <Icon name="staff" size={38} />
-            </div>
-            <div>
-              <p className="text-[16px] font-bold uppercase tracking-wider text-[#0B3D91]">
-                Grameen Sahakari Bank • Secure RBAC
-              </p>
-              <h1 className="text-[30px] font-black leading-tight md:text-[36px]">
-                Bank Personnel Login
-              </h1>
-            </div>
-          </div>
-
-          <p className="mt-3 text-[18px] font-medium text-[#4B5563]">
-            Unified portal for Main Bank Manager, Sub-Managers, and Counter Officers. Permissions apply automatically after sign-in.
-          </p>
-
-          <div className="mt-6 space-y-4">
-            <div>
-              <label htmlFor="staff-username" className="block text-[18px] font-bold text-[#111827]">
-                Staff Username
-              </label>
-              <input
-                id="staff-username"
-                type="text"
-                autoComplete="username"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. manager.admin"
-                className="kiosk-focus mt-1.5 min-h-14 w-full rounded-[16px] border-2 border-[#94A3B8] bg-white px-4 text-[20px] font-semibold text-[#111827]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="staff-password" className="block text-[18px] font-bold text-[#111827]">
-                Password
-              </label>
-              <input
-                id="staff-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="kiosk-focus mt-1.5 min-h-14 w-full rounded-[16px] border-2 border-[#94A3B8] bg-white px-4 text-[20px] font-semibold text-[#111827]"
-              />
+          <div className="border-b border-[#DCE4EE] bg-[#EBF2FD] px-6 py-5 md:px-8">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[16px] bg-[#0A3678] text-white shadow-xs">
+                <Icon name="lock" size={28} />
+              </div>
+              <div>
+                <p className="text-[13px] font-black uppercase tracking-wider text-[#0A3678]">
+                  Grameen Sahakari Bank • RBAC Portal
+                </p>
+                <h1 className="text-[26px] font-black leading-tight text-[#0F172A] md:text-[32px]">
+                  Bank Personnel Login
+                </h1>
+              </div>
             </div>
           </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="mt-4 flex items-center gap-2.5 rounded-[16px] border-2 border-[#B91C1C] bg-[#FEF2F2] px-4 py-3 text-[18px] font-bold text-[#B91C1C]"
+          <div className="p-6 md:p-8">
+            <p className="text-[16px] font-medium text-[#475569]">
+              Unified sign-in for Main Bank Manager, Sub-Managers, and Counter Officers. Access
+              scopes apply automatically after authentication.
+            </p>
+
+            <div className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="staff-username"
+                  className="block text-[16px] font-bold text-[#0F172A]"
+                >
+                  Staff Username
+                </label>
+                <input
+                  id="staff-username"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Enter staff username"
+                  className="kiosk-focus mt-1.5 min-h-13 w-full rounded-[14px] border-2 border-[#CBD5E1] bg-[#FFFDF9] px-4 text-[18px] font-semibold text-[#0F172A]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="staff-password"
+                  className="block text-[16px] font-bold text-[#0F172A]"
+                >
+                  Password
+                </label>
+                <input
+                  id="staff-password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="kiosk-focus mt-1.5 min-h-13 w-full rounded-[14px] border-2 border-[#CBD5E1] bg-[#FFFDF9] px-4 text-[18px] font-semibold text-[#0F172A]"
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center gap-2.5 rounded-[14px] border-2 border-[#B91C1C] bg-[#FEF2F2] px-4 py-3 text-[16px] font-bold text-[#B91C1C]"
+              >
+                <Icon name="warning" size={22} className="shrink-0" />
+                <span className="break-words">{error}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="kiosk-focus-on-primary mt-6 flex min-h-14 w-full items-center justify-center gap-2 rounded-[16px] bg-gradient-to-b from-[#0F4C9C] to-[#0A3678] px-6 py-3.5 text-[19px] font-bold text-white shadow-[0_8px_20px_rgb(10_54_120/20%)] transition-all hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60"
             >
-              <Icon name="warning" size={24} className="shrink-0" />
-              <span className="break-words">{error}</span>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="kiosk-focus-on-primary mt-6 flex min-h-16 w-full items-center justify-center rounded-[18px] border-2 border-[#0B3D91] bg-[#0B3D91] px-6 py-4 text-[22px] font-bold text-white hover:bg-[#082f70] disabled:opacity-60"
-          >
-            {busy ? "Signing in…" : "Sign in to Bank Portal"}
-          </button>
+              <Icon name="staff" size={22} />
+              <span>{busy ? "Signing in…" : "Sign in to Bank Portal"}</span>
+            </button>
+          </div>
         </form>
+
+        <div className="grid grid-cols-3 gap-2.5 text-center text-[13px] font-bold text-[#475569]">
+          <div className="rounded-[14px] border border-[#DCE4EE] bg-white px-3 py-2.5">
+            <p className="text-[#0A3678]">ADMIN</p>
+            <p className="mt-0.5 font-medium">All offices &amp; audit</p>
+          </div>
+          <div className="rounded-[14px] border border-[#DCE4EE] bg-white px-3 py-2.5">
+            <p className="text-[#0A3678]">SUB-MANAGER</p>
+            <p className="mt-0.5 font-medium">Branch KYC &amp; P1</p>
+          </div>
+          <div className="rounded-[14px] border border-[#DCE4EE] bg-white px-3 py-2.5">
+            <p className="text-[#0A3678]">OFFICER</p>
+            <p className="mt-0.5 font-medium">Counter settlement</p>
+          </div>
+        </div>
       </div>
     </main>
   );

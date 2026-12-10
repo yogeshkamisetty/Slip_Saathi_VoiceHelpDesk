@@ -36,11 +36,15 @@ export function NotesEditor({ t, notes, onChange, total, expected }: NotesEditor
           return (
             <div
               key={denom}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-[20px] border-2 border-[#E5E7EB] bg-white px-4 py-3 md:px-6"
+              className={`kiosk-card flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 md:px-6 ${
+                count > 0 ? "border-[#0A3678]!" : ""
+              }`}
             >
-              <div className="min-w-[140px]">
-                <p className="text-[26px] font-bold leading-snug text-[#111827]">₹{denom}</p>
-                <p className="text-[20px] font-semibold text-[#4B5563]">
+              <div className="min-w-[150px]">
+                <p className="text-[25px] font-black leading-snug tabular-nums text-[#0F172A]">
+                  ₹{denom}
+                </p>
+                <p className="text-[19px] font-semibold tabular-nums text-[#475569]">
                   = {formatIndianCurrency(rowValue)}
                 </p>
               </div>
@@ -51,14 +55,14 @@ export function NotesEditor({ t, notes, onChange, total, expected }: NotesEditor
                   disabled={count === 0}
                   aria-label={`${minusText} ₹${denom}`}
                   onClick={() => updateCount(denom, count - 1)}
-                  className="kiosk-focus flex min-h-16 min-w-16 items-center justify-center rounded-[20px] border-2 border-[#0B3D91] bg-white text-[34px] font-bold leading-none text-[#0B3D91] hover:bg-[#EFF6FF]"
+                  className="kiosk-focus flex min-h-15 min-w-15 items-center justify-center rounded-[18px] border-2 border-[#0A3678] bg-white text-[32px] font-bold leading-none text-[#0A3678] transition-colors hover:bg-[#EBF2FD]"
                 >
                   −
                 </button>
 
                 <span
                   aria-live="polite"
-                  className="min-w-[56px] text-center text-[28px] font-bold text-[#111827]"
+                  className="min-w-[56px] text-center text-[28px] font-black tabular-nums text-[#0F172A]"
                 >
                   {count}
                 </span>
@@ -67,7 +71,7 @@ export function NotesEditor({ t, notes, onChange, total, expected }: NotesEditor
                   type="button"
                   aria-label={`${plusText} ₹${denom}`}
                   onClick={() => updateCount(denom, count + 1)}
-                  className="kiosk-focus-on-primary flex min-h-16 min-w-16 items-center justify-center rounded-[20px] border-2 border-[#0B3D91] bg-[#0B3D91] text-[34px] font-bold leading-none text-white hover:bg-[#082f70]"
+                  className="kiosk-focus-on-primary flex min-h-15 min-w-15 items-center justify-center rounded-[18px] border-2 border-[#0A3678] bg-[#0A3678] text-[32px] font-bold leading-none text-white transition-colors hover:bg-[#08295C]"
                 >
                   +
                 </button>
@@ -80,23 +84,23 @@ export function NotesEditor({ t, notes, onChange, total, expected }: NotesEditor
       <div
         role="status"
         aria-live="polite"
-        className={`mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border-2 p-5 md:p-6 ${
+        className={`mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border-2 p-5 shadow-xs md:p-6 ${
           matches ? "border-[#15803D] bg-[#F0FDF4]" : "border-[#B91C1C] bg-[#FEF2F2]"
         }`}
       >
         <div>
-          <p className="text-[20px] font-semibold text-[#4B5563]">{runningTotalLabel}</p>
-          <p className="mt-1 break-words text-[30px] font-bold leading-snug text-[#111827] md:text-[34px]">
+          <p className="text-[18px] font-semibold text-[#475569]">{runningTotalLabel}</p>
+          <p className="mt-1 break-words text-[28px] font-black leading-snug tabular-nums text-[#0F172A] md:text-[32px]">
             {formatIndianCurrency(total)} / {formatIndianCurrency(expected)}
           </p>
         </div>
 
         <div
-          className={`flex items-center gap-2.5 text-[22px] font-bold leading-snug ${
+          className={`flex items-center gap-2.5 text-[20px] font-bold leading-snug ${
             matches ? "text-[#15803D]" : "text-[#B91C1C]"
           }`}
         >
-          <Icon name={matches ? "check" : "warning"} size={32} className="shrink-0" />
+          <Icon name={matches ? "check" : "warning"} size={30} className="shrink-0" />
           <span className="break-words">{matchStatusLabel}</span>
         </div>
       </div>

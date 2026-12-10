@@ -28,12 +28,12 @@ export function AccountProgress({ digits, expectedLength, masked }: AccountProgr
     <div
       role="group"
       aria-label={ariaDescription}
-      className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-6 gap-y-4"
+      className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-5 gap-y-3"
     >
       {groups.map((group, groupIndex) => (
         <div
           key={groupIndex}
-          className="flex items-center gap-2 rounded-[20px] border border-[#E5E7EB] bg-white p-2.5"
+          className="kiosk-card flex items-center gap-2 p-2.5"
         >
           {group.map((slotIndex) => {
             const rawChar = cleanDigits[slotIndex];
@@ -45,10 +45,10 @@ export function AccountProgress({ digits, expectedLength, masked }: AccountProgr
               <span
                 key={slotIndex}
                 aria-hidden="true"
-                className={`flex min-h-[60px] min-w-[48px] items-center justify-center rounded-[12px] border-2 px-2 text-[28px] font-bold md:min-h-[68px] md:min-w-[56px] md:text-[32px] ${
+                className={`flex min-h-[58px] min-w-[46px] items-center justify-center rounded-[12px] border-2 px-2 text-[28px] font-black tabular-nums transition-colors md:min-h-[66px] md:min-w-[54px] md:text-[32px] ${
                   isFilled
-                    ? "border-[#0B3D91] bg-[#EFF6FF] text-[#111827]"
-                    : "border-dashed border-[#4B5563] bg-[#FFFBF5] text-[#4B5563]"
+                    ? "border-[#0A3678] bg-[#EBF2FD] text-[#0F172A]"
+                    : "border-dashed border-[#94A3B8] bg-[#FFFDF9] text-[#64748B]"
                 }`}
               >
                 {displayChar}

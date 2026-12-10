@@ -3,8 +3,22 @@
 
 @layer base {
   :root {
+    --bg-canvas: #fbf8f1;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f3f6fb;
+    --border-soft: #dce4ee;
+    --brand-navy: #0a3678;
+    --brand-navy-hover: #08295c;
+    --brand-navy-tint: #ebf2fd;
+    --accent-gold: #d97706;
+    --accent-gold-bright: #f59e0b;
+    --accent-gold-bg: #fef3c7;
+    --status-success: #15803d;
+    --status-success-bg: #f0fdf4;
+    --status-danger: #b91c1c;
+    --status-danger-bg: #fef2f2;
     color: #111827;
-    background-color: #fffbf5;
+    background-color: var(--bg-canvas);
     font-family:
       "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu", "Noto Sans Tamil", sans-serif;
     font-size: 16px;
@@ -13,7 +27,12 @@
   body {
     min-width: 320px;
     min-height: 100vh;
-    background-color: #fffbf5;
+    background-color: var(--bg-canvas);
+    background-image: radial-gradient(
+      ellipse at top,
+      rgb(235 242 253 / 65%) 0%,
+      rgb(251 248 241 / 0%) 62%
+    );
     color: #111827;
   }
 
@@ -33,13 +52,46 @@
 }
 
 @layer components {
+  .kiosk-card {
+    background-color: var(--bg-surface);
+    border: 2px solid var(--border-soft);
+    border-radius: 22px;
+    box-shadow: 0 4px 18px rgb(10 54 120 / 5%);
+  }
+
+  .kiosk-card-interactive {
+    background-color: var(--bg-surface);
+    border: 2px solid var(--brand-navy);
+    border-radius: 22px;
+    box-shadow: 0 4px 14px rgb(10 54 120 / 7%);
+    transition:
+      transform 150ms ease,
+      box-shadow 150ms ease,
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  .kiosk-card-interactive:hover {
+    background-color: var(--brand-navy-tint);
+    box-shadow: 0 8px 24px rgb(10 54 120 / 12%);
+    transform: translateY(-2px);
+  }
+
+  .kiosk-card-interactive:active {
+    transform: translateY(0);
+  }
+
+  .kiosk-step-enter {
+    animation: kiosk-fade-up 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   .kiosk-focus:focus-visible {
-    outline: 4px solid #0b3d91;
+    outline: 4px solid var(--brand-navy);
     outline-offset: 3px;
   }
 
   .kiosk-focus-on-primary:focus-visible {
-    outline: 4px solid #f59e0b;
+    outline: 4px solid var(--accent-gold-bright);
     outline-offset: 4px;
   }
 
@@ -47,7 +99,7 @@
   .mic-listening::after {
     position: absolute;
     inset: -18px;
-    border: 5px solid #f59e0b;
+    border: 5px solid var(--accent-gold-bright);
     border-radius: 9999px;
     pointer-events: none;
     content: "";
@@ -82,6 +134,17 @@
 @keyframes kiosk-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes kiosk-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

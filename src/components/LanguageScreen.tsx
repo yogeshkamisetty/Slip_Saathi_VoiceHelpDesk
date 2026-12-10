@@ -22,8 +22,15 @@ export interface LanguageScreenProps {
 const DEFAULT_LANGUAGES: LanguageChoice[] = [
   { lang: "hi", label: "हिन्दी", sublabel: "Hindi" },
   { lang: "te", label: "తెలుగు", sublabel: "Telugu" },
-  { lang: "en", label: "English" },
+  { lang: "en", label: "English", sublabel: "Indian English" },
 ];
+
+const SCRIPT_BADGE: Record<Lang, string> = {
+  hi: "अ",
+  te: "తె",
+  en: "EN",
+  ta: "த",
+};
 
 const DEFAULT_MIC_LABELS: Record<MicState, string> = {
   idle: "Or tap the microphone and say your language",
@@ -48,36 +55,43 @@ export function LanguageScreen({
   const statusLabel = micStatusLabels?.[micState] ?? DEFAULT_MIC_LABELS[micState];
 
   return (
-    <section className="mx-auto flex min-h-[calc(100vh-64px)] w-full max-w-5xl flex-1 flex-col items-center px-4 py-8 text-[#111827] md:px-10 md:py-10">
-      <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-[20px] border-2 border-[#0B3D91] bg-white text-[#0B3D91]">
-        <Icon name="language" size={46} />
+    <section className="kiosk-step-enter mx-auto flex w-full max-w-5xl flex-1 flex-col items-center px-4 py-8 text-[#111827] md:px-10 md:py-10">
+      <div className="mb-4 flex h-18 w-18 items-center justify-center rounded-[20px] border-2 border-[#DCE4EE] bg-white text-[#0A3678] shadow-xs">
+        <Icon name="language" size={40} />
       </div>
 
-      <h1 className="max-w-3xl break-words text-center text-[36px] font-bold leading-[1.28] md:text-[52px]">
+      <h1 className="max-w-3xl break-words text-center text-[34px] font-black leading-[1.24] text-[#0F172A] md:text-[48px]">
         {heading}
       </h1>
 
       {subheading && (
-        <p className="mt-3 max-w-4xl break-words text-center text-[22px] font-semibold leading-relaxed text-[#4B5563] md:text-[24px]">
+        <p className="mt-3 max-w-4xl break-words text-center text-[20px] font-semibold leading-relaxed text-[#475569] md:text-[23px]">
           {subheading}
         </p>
       )}
 
-      <div className="mt-8 grid w-full grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mt-8 grid w-full grid-cols-1 gap-4 sm:grid-cols-3 md:gap-5">
         {languages.map((item) => (
           <button
             key={item.lang}
             type="button"
             lang={item.lang}
             onClick={() => onSelect(item.lang)}
-            className="kiosk-focus flex min-h-[104px] flex-wrap items-center justify-between gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-7 py-6 text-left transition-colors hover:bg-[#EFF6FF]"
+            className="kiosk-focus kiosk-card-interactive flex min-h-[112px] items-center justify-between gap-3 px-5 py-4 text-left"
           >
-            <span className="break-words text-[32px] font-bold leading-[1.3] text-[#0B3D91] md:text-[38px]">
-              {item.label}
+            <div className="min-w-0">
+              <span className="block whitespace-nowrap text-[26px] font-black leading-[1.25] text-[#0A3678] lg:text-[30px]">
+                {item.label}
+              </span>
+              {item.sublabel && (
+                <span className="mt-0.5 block text-[16px] font-semibold text-[#475569]">
+                  {item.sublabel}
+                </span>
+              )}
+            </div>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-[#DCE4EE] bg-[#EBF2FD] text-[20px] font-black text-[#0A3678]">
+              {SCRIPT_BADGE[item.lang] ?? item.lang.toUpperCase()}
             </span>
-            {item.sublabel && (
-              <span className="text-[20px] font-semibold text-[#4B5563]">{item.sublabel}</span>
-            )}
           </button>
         ))}
       </div>
@@ -87,8 +101,8 @@ export function LanguageScreen({
           <div
             role="status"
             aria-live="polite"
-            className={`mb-6 w-full max-w-xl rounded-[20px] border-2 bg-white px-6 py-4 text-center text-[22px] font-semibold text-[#111827] ${
-              micState === "listening" ? "border-[#F59E0B]" : "border-[#0B3D91]"
+            className={`mb-6 w-full max-w-xl rounded-[20px] border-2 bg-white px-6 py-4 text-center text-[21px] font-semibold text-[#111827] shadow-xs ${
+              micState === "listening" ? "border-[#F59E0B]" : "border-[#0A3678]"
             }`}
           >
             <span className="break-words">{transcript}</span>

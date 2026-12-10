@@ -23,11 +23,13 @@ import {
   DemoSwitcher,
   Icon,
   Keypad,
+  KioskUtilityBar,
   LanguageScreen,
   NewAccountForm,
   NotesEditor,
   OtpVerificationModal,
   PassbookCapture,
+  PurposeScreen,
   SafetyBanner,
   SettingsDialog,
   SlipPrint,
@@ -599,6 +601,13 @@ export default function App() {
 
   dispatchRef.current = dispatch;
 
+  // Reset viewport scroll when advancing kiosk steps so sticky headers never clip new step prompts
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }, [appView, machineState.step, registerMode]);
+
   // 45s idle warn & 60s idle clear — paused while the app is speaking!
   useEffect(() => {
     if (appView !== "kiosk") return undefined;
@@ -747,14 +756,14 @@ export default function App() {
 
   if (appView === "admin") {
     return (
-      <div className="relative min-h-screen">
+      <div className="relative min-h-screen bg-[#FBF8F1]">
         {!staffSession ? (
           <>
             <div className="fixed top-4 left-4 z-50 print:hidden">
               <button
                 type="button"
                 onClick={() => navigateView("kiosk")}
-                className="kiosk-focus min-h-14 rounded-[18px] border-2 border-[#0B3D91] bg-white px-5 py-2.5 text-[18px] font-bold text-[#0B3D91] shadow-md"
+                className="kiosk-focus min-h-14 rounded-[18px] border-2 border-[#0A3678] bg-white px-5 py-2.5 text-[18px] font-bold text-[#0A3678] shadow-md transition-colors hover:bg-[#EFF6FF]"
               >
                 ← {t("kioskDeskBtn")}
               </button>
@@ -783,6 +792,7 @@ export default function App() {
         ) : (
           <AdminStaffPortal
             session={staffSession}
+            demoSmsMode={demoSmsMode}
             onLogout={() => setStaffSession(null)}
             onBackToKiosk={() => navigateView("kiosk")}
             onOpenSmsInbox={() => {
@@ -815,6 +825,7 @@ export default function App() {
   const stepLayoutCommon = {
     t,
     totalSteps,
+    branchLabel: `${machineState.branch.branchName} (${machineState.branch.branchCode})`,
     micState,
     transcript: displayedTranscript,
     errorText: displayedError,
@@ -839,6 +850,8 @@ export default function App() {
           title={t("appName")}
           buttonLabel={t("tapToBegin")}
           helperText={t("ui.startHint")}
+          bankLabel={machineState.branch.bankName}
+          capabilitiesText={t("ui.startCapabilities")}
           onStart={() => dispatch({ type: "START" })}
         />
       );
@@ -863,6 +876,7 @@ export default function App() {
               branches={branches}
               defaultBranchCode={machineState.branch.branchCode}
               lang={machineState.lang}
+              demoSmsMode={demoSmsMode}
               onCancel={() => setRegisterMode(false)}
               onOpenSmsInbox={(mob) => {
                 setSmsFilterMobile(mob);
@@ -870,203 +884,71 @@ export default function App() {
               }}
             />
           ) : (
-            <div className="mx-auto w-full max-w-5xl space-y-6">
-              {/* Sub-Office selector + Existing User Lookup / New User Onboarding */}
-              <div className="grid grid-cols-1 gap-4 rounded-[22px] border-2 border-[#DBEAFE] bg-white p-5 lg:grid-cols-[1.2fr_1fr]">
-                <div>
-                  <p className="text-[18px] font-black text-[#0B3D91]">
-                    Existing Customer? Fetch by Account No. or Mobile No.
-                  </p>
-                  <p className="text-[15px] font-medium text-[#4B5563]">
-                    Instant lookup skips typing all 12 digits again. (Demo: <code>9848011223</code> or <code>123456784521</code>)
-                  </p>
-
-                  {customerSession ? (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[16px] border-2 border-[#15803D] bg-[#F0FDF4] p-3.5">
-                      <div>
-                        <p className="text-[18px] font-black text-[#15803D]">
-                          {customerSession.maskedName} • {customerSession.maskedAccount}
-                        </p>
-                        <p className="text-[15px] font-semibold text-[#374151]">
-                          {customerSession.branchName} • Status: <strong>{customerSession.status}</strong> • Mobile: {customerSession.maskedMobile}
-                        </p>
-                        {customerSession.status !== "ACTIVE" && (
-                          <p className="mt-1 text-[15px] font-bold text-[#B91C1C]">
-                            Account is pending Manager / Sub-Manager KYC verification.
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomerSession(null);
-                          pendingAccountIdRef.current = undefined;
-                          setLookupInput("");
-                        }}
-                        className="rounded-[12px] border border-[#374151] bg-white px-3 py-1.5 text-[15px] font-bold"
-                      >
-                        Switch Customer
-                      </button>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        setLookupError(undefined);
-                        setLookupBusy(true);
-                        void lookupCustomer(lookupInput.trim())
-                          .then((found) => {
-                            setCustomerSession(found);
-                            pendingAccountIdRef.current = found.accountId;
-                            const targetBranch = branches.find((b) => b.code === found.bankCode);
-                            dispatch({
-                              type: "SET_LOOKUP_ACCOUNT",
-                              maskedAccountLabel: found.maskedAccount,
-                              name: found.maskedName,
-                              branch: targetBranch
-                                ? {
-                                    bankName: targetBranch.name,
-                                    branchName: targetBranch.branchName,
-                                    branchCode: targetBranch.code,
-                                    accountLength: targetBranch.accountLength,
-                                  }
-                                : machineState.branch,
-                            });
-                            if (found.status === "ACTIVE") {
-                              void voiceOutputRef.current?.speak(machineState.lang, "purpose.ask");
-                            }
-                          })
-                          .catch((err) => {
-                            setLookupError(
-                              err instanceof ApiHttpError ? err.serverMessage || err.code : "Account not found.",
-                            );
-                          })
-                          .finally(() => setLookupBusy(false));
-                      }}
-                      className="mt-2 flex flex-wrap gap-2"
-                    >
-                      <input
-                        type="text"
-                        value={lookupInput}
-                        onChange={(e) => setLookupInput(e.target.value)}
-                        placeholder="10-digit mobile or 12-digit account"
-                        className="kiosk-focus min-h-13 flex-1 rounded-[14px] border-2 border-[#0B3D91] px-4 text-[18px] font-bold"
-                      />
-                      <button
-                        type="submit"
-                        disabled={lookupBusy || lookupInput.trim().length < 10}
-                        className="kiosk-focus-on-primary min-h-13 rounded-[14px] bg-[#0B3D91] px-5 py-2 text-[18px] font-bold text-white disabled:opacity-50"
-                      >
-                        {lookupBusy ? "Checking…" : "Fetch Details"}
-                      </button>
-                    </form>
-                  )}
-
-                  {lookupError && (
-                    <p role="alert" className="mt-2 text-[16px] font-bold text-[#B91C1C]">
-                      {lookupError}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-col justify-between gap-3 border-t-2 border-[#E5E7EB] pt-3 lg:border-t-0 lg:border-l-2 lg:pt-0 lg:pl-4">
-                  <div>
-                    <label className="block text-[16px] font-bold text-[#374151]">
-                      Sub-Office / Branch
-                      <select
-                        value={machineState.branch.branchCode}
-                        onChange={(e) => {
-                          const found = branches.find((b) => b.code === e.target.value);
-                          if (found) {
-                            const updated: BranchSettings = {
-                              bankName: found.name,
-                              branchName: found.branchName,
-                              branchCode: found.code,
-                              accountLength: found.accountLength,
-                            };
-                            saveBranchSettings(updated);
-                            dispatch({ type: "UPDATE_SETTINGS", settings: updated });
+            <PurposeScreen
+              t={t}
+              branches={branches}
+              selectedBranch={machineState.branch}
+              customerSession={customerSession}
+              lookupInput={lookupInput}
+              lookupBusy={lookupBusy}
+              lookupError={lookupError}
+              onLookupInputChange={setLookupInput}
+              onLookupSubmit={() => {
+                setLookupError(undefined);
+                setLookupBusy(true);
+                void lookupCustomer(lookupInput.trim())
+                  .then((found) => {
+                    setCustomerSession(found);
+                    pendingAccountIdRef.current = found.accountId;
+                    const targetBranch = branches.find((b) => b.code === found.bankCode);
+                    dispatch({
+                      type: "SET_LOOKUP_ACCOUNT",
+                      maskedAccountLabel: found.maskedAccount,
+                      name: found.maskedName,
+                      branch: targetBranch
+                        ? {
+                            bankName: targetBranch.name,
+                            branchName: targetBranch.branchName,
+                            branchCode: targetBranch.code,
+                            accountLength: targetBranch.accountLength,
                           }
-                        }}
-                        className="mt-1 min-h-12 w-full rounded-[12px] border-2 border-[#94A3B8] px-3 text-[16px] font-bold"
-                      >
-                        {(branches.length > 0
-                          ? branches
-                          : [
-                              {
-                                code: machineState.branch.branchCode,
-                                name: machineState.branch.bankName,
-                                branchName: machineState.branch.branchName,
-                              },
-                            ]
-                        ).map((b) => (
-                          <option key={b.code} value={b.code}>
-                            {b.name} — {b.branchName} ({b.code})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setRegisterMode(true)}
-                    className="kiosk-focus flex min-h-14 items-center justify-center gap-2 rounded-[16px] border-2 border-[#F59E0B] bg-[#FEF3C7] px-4 py-2.5 text-[18px] font-black text-[#92400E] hover:bg-[#FDE68A]"
-                  >
-                    <Icon name="name" size={24} />
-                    <span>New Customer? Open Bank Account</span>
-                  </button>
-                </div>
-              </div>
-
-              <ChoiceButtons
-                options={[
-                  { id: "deposit", label: t("choiceDeposit"), icon: "deposit" },
-                  { id: "withdraw", label: `${t("choiceWithdraw")} (OTP)`, icon: "withdraw" },
-                  { id: "fd", label: t("choiceFd"), icon: "fd" },
-                  { id: "address", label: t("choiceAddress"), icon: "address" },
-                  { id: "other", label: t("choiceOther"), icon: "other" },
-                ]}
-                onChoose={(choice) => {
-                  if (customerSession && customerSession.status !== "ACTIVE" && choice !== "other") {
-                    setLookupError("Your new account is still PENDING_VERIFICATION by Manager/Sub-Manager.");
-                    return;
-                  }
-                  dispatch({ type: "CHOOSE_PURPOSE", choice });
-                }}
-              />
-
-              <section
-                aria-label={t("comingSoonHeading")}
-                className="mx-auto w-full max-w-5xl rounded-[20px] border-2 border-dashed border-[#CBD5E1] bg-white/70 p-5"
-              >
-                <p className="mb-3 flex items-center gap-2 text-[20px] font-bold text-[#4B5563]">
-                  <Icon name="clock" size={22} className="shrink-0 text-[#0B3D91]" />
-                  <span>{t("comingSoonHeading")}</span>
-                </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {[
-                    t("comingPassbook"),
-                    t("comingNominee"),
-                    t("comingCheque"),
-                    t("comingKyc"),
-                  ].map((serviceLabel) => (
-                    <div
-                      key={serviceLabel}
-                      aria-disabled="true"
-                      className="flex flex-col justify-between gap-2 rounded-[16px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 opacity-80"
-                    >
-                      <span className="text-[20px] font-bold leading-snug text-[#374151]">
-                        {serviceLabel}
-                      </span>
-                      <span className="inline-flex w-fit items-center rounded-full border border-[#F59E0B] bg-[#FEF3C7] px-3 py-0.5 text-[15px] font-bold text-[#92400E]">
-                        {t("comingSoon")}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
+                        : machineState.branch,
+                    });
+                    if (found.status === "ACTIVE") {
+                      void voiceOutputRef.current?.speak(machineState.lang, "purpose.ask");
+                    }
+                  })
+                  .catch((err) => {
+                    setLookupError(
+                      err instanceof ApiHttpError ? err.serverMessage || err.code : "Account not found.",
+                    );
+                  })
+                  .finally(() => setLookupBusy(false));
+              }}
+              onSwitchCustomer={() => {
+                setCustomerSession(null);
+                pendingAccountIdRef.current = undefined;
+                setLookupInput("");
+              }}
+              onSelectBranch={(found) => {
+                const updated: BranchSettings = {
+                  bankName: found.name,
+                  branchName: found.branchName,
+                  branchCode: found.code,
+                  accountLength: found.accountLength,
+                };
+                saveBranchSettings(updated);
+                dispatch({ type: "UPDATE_SETTINGS", settings: updated });
+              }}
+              onStartOpenAccount={() => setRegisterMode(true)}
+              onChoosePurpose={(choice) => {
+                if (customerSession && customerSession.status !== "ACTIVE" && choice !== "other") {
+                  setLookupError(t("ui.pendingKycBlock"));
+                  return;
+                }
+                dispatch({ type: "CHOOSE_PURPOSE", choice });
+              }}
+            />
           )}
         </StepLayout>
       );
@@ -1489,6 +1371,7 @@ export default function App() {
           <SummaryCard
             t={t}
             data={buildSlipFromState(machineState)}
+            otpVerified={Boolean(pendingOtpTokenRef.current)}
             onPrint={() => {
               const needsOtp =
                 machineState.flowType === "withdraw" ||
@@ -1545,9 +1428,9 @@ export default function App() {
 
     case "print":
       activeScreen = (
-        <section className="mx-auto flex min-h-[calc(100vh-64px)] max-w-4xl flex-col items-center justify-center px-4 py-10 text-center print:hidden">
-          <span className="mic-spinner border-t-[#0B3D91]!" aria-hidden="true" />
-          <h1 className="mt-6 text-[36px] font-bold text-[#111827] md:text-[48px]">
+        <section className="mx-auto flex min-h-[calc(100vh-140px)] max-w-4xl flex-col items-center justify-center px-4 py-10 text-center print:hidden">
+          <span className="mic-spinner border-t-[#0A3678]!" aria-hidden="true" />
+          <h1 className="mt-6 text-[34px] font-black text-[#0F172A] md:text-[44px]">
             {t("print.inProgress")}
           </h1>
         </section>
@@ -1571,19 +1454,22 @@ export default function App() {
   // Note: /lab is intentionally NOT linked from customer screens per V3 spec.
   return (
     <>
-      <div className="flex min-h-screen flex-col bg-[#FFFBF5] pb-24 print:hidden">
-        <SafetyBanner text={machineState.safetyAlert ? t("safety.pinWarning") : t("ui.safety")} />
+      <div className="flex min-h-screen flex-col bg-[#FBF8F1] print:hidden">
+        <SafetyBanner
+          text={machineState.safetyAlert ? t("safety.pinWarning") : t("ui.safety")}
+          alert={machineState.safetyAlert}
+        />
 
-        <div className="border-b border-[#E5E7EB] bg-white px-4 py-2 text-center text-[20px] font-semibold text-[#4B5563]">
+        <div className="border-b border-[#DCE4EE] bg-[#FFFDF9] px-4 py-1.5 text-center text-[15px] font-semibold text-[#475569]">
           {t("ui.demoOnly")}
         </div>
 
         {chromeNoticeVisible && (
           <div
             role="status"
-            className="flex items-center justify-center gap-3 border-b-2 border-[#0B3D91] bg-[#EFF6FF] px-6 py-3 text-center text-[20px] font-bold text-[#0B3D91]"
+            className="flex items-center justify-center gap-3 border-b border-[#BFDBFE] bg-[#EFF6FF] px-6 py-2.5 text-center text-[17px] font-bold text-[#0A3678]"
           >
-            <Icon name="help" size={26} className="shrink-0" />
+            <Icon name="help" size={22} className="shrink-0" />
             <span>{t("ui.useChrome")}</span>
           </div>
         )}
@@ -1591,33 +1477,49 @@ export default function App() {
         {machineState.idleWarning && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-center gap-4 border-b-2 border-[#F59E0B] bg-white px-6 py-4 text-[22px] font-bold text-[#111827]"
+            className="flex flex-wrap items-center justify-center gap-4 border-b-2 border-[#F59E0B] bg-white px-6 py-3.5 text-[20px] font-bold text-[#0F172A]"
           >
-            <Icon name="clock" size={28} className="text-[#0B3D91]" />
+            <Icon name="clock" size={26} className="text-[#0A3678]" />
             <span>{t("idle.warning")}</span>
             <button
               type="button"
               onClick={() => dispatch({ type: "REPEAT" })}
-              className="kiosk-focus-on-primary min-h-16 rounded-[20px] bg-[#0B3D91] px-6 py-3 text-[20px] font-bold text-white"
+              className="kiosk-focus-on-primary min-h-14 rounded-[16px] bg-[#0A3678] px-6 py-2.5 text-[18px] font-bold text-white transition-colors hover:bg-[#08295C]"
             >
               {t("stillHere")}
             </button>
           </div>
         )}
 
-        {activeScreen}
+        <main className="flex flex-1 flex-col">
+          {activeScreen}
 
-        {testModeOpen && (
-          <div className="mx-auto w-full max-w-4xl px-4 pb-28">
-            <TestModePanel
-              samples={getStepSamples(machineState)}
-              onSubmit={(spokenText) => {
-                setUsedTestMode(true);
-                handleSpeechInput(spokenText);
-              }}
-            />
-          </div>
-        )}
+          {testModeOpen && (
+            <div className="mx-auto w-full max-w-4xl px-4 pb-8">
+              <TestModePanel
+                samples={getStepSamples(machineState)}
+                onSubmit={(spokenText) => {
+                  setUsedTestMode(true);
+                  handleSpeechInput(spokenText);
+                }}
+              />
+            </div>
+          )}
+        </main>
+
+        <KioskUtilityBar
+          t={t}
+          previewMode={previewMode}
+          demoSmsMode={demoSmsMode}
+          testModeOpen={testModeOpen}
+          onRetryHealth={() => void retryHealth()}
+          onOpenSmsInbox={() => {
+            setSmsFilterMobile(undefined);
+            setSmsDrawerOpen(true);
+          }}
+          onToggleTestMode={() => setTestModeOpen((open) => !open)}
+          onOpenAdmin={() => navigateView("admin")}
+        />
       </div>
 
       {printSlipData && (
@@ -1638,43 +1540,11 @@ export default function App() {
         />
       )}
 
-      <div className="fixed bottom-3 left-3 z-50 flex flex-wrap items-center gap-2 print:hidden">
-        {previewMode && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center gap-2 rounded-[20px] border-2 border-[#0B3D91] bg-white px-4 py-2 text-[18px] font-bold text-[#0B3D91] shadow-md"
-          >
-            <Icon name="warning" size={20} className="shrink-0" />
-            <span>{t("ui.previewNoServer")}</span>
-            <button
-              type="button"
-              onClick={() => void retryHealth()}
-              className="kiosk-focus rounded-[12px] border border-[#0B3D91] bg-[#EFF6FF] px-3 py-1 text-[16px] font-bold text-[#0B3D91] hover:bg-[#DBEAFE]"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {demoSmsMode && (
-          <button
-            type="button"
-            onClick={() => {
-              setSmsFilterMobile(undefined);
-              setSmsDrawerOpen(true);
-            }}
-            className="kiosk-focus flex min-h-14 items-center gap-2 rounded-[18px] border-2 border-[#F59E0B] bg-[#FEF3C7] px-4 py-2 text-[18px] font-bold text-[#92400E] shadow-md"
-          >
-            <Icon name="phone" size={20} />
-            <span>Demo SMS Inbox</span>
-          </button>
-        )}
-      </div>
-
       {otpModalOpen && (
         <OtpVerificationModal
           customer={customerSession}
           accountDigitsHint={accountDigits}
+          demoSmsMode={demoSmsMode}
           purpose={
             machineState.flowType === "fd"
               ? "FD"
@@ -1712,26 +1582,6 @@ export default function App() {
         initialMobile={smsFilterMobile}
         onClose={() => setSmsDrawerOpen(false)}
       />
-
-      <div className="fixed right-3 bottom-3 z-50 flex flex-wrap items-center gap-2 print:hidden">
-        <button
-          type="button"
-          onClick={() => setTestModeOpen((open) => !open)}
-          className="kiosk-focus-on-primary flex min-h-16 items-center gap-2 rounded-[20px] border-[3px] border-[#F59E0B] bg-[#0B3D91] px-4 py-2.5 text-[20px] font-bold text-white shadow-md"
-        >
-          <Icon name="mic" size={22} />
-          <span>{testModeOpen ? t("closeTestModeBtn") : t("testModeBtn")}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigateView("admin")}
-          className="kiosk-focus flex min-h-16 items-center gap-2 rounded-[20px] border-2 border-[#0B3D91] bg-white px-4 py-2.5 text-[20px] font-bold text-[#0B3D91] shadow-md"
-        >
-          <Icon name="staff" size={22} />
-          <span>Bank Portal (/admin)</span>
-        </button>
-      </div>
     </>
   );
 }

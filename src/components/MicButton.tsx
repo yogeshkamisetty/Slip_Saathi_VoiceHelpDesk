@@ -16,22 +16,22 @@ export function MicButton({ micState, statusLabel, onClick }: MicButtonProps) {
   const isError = micState === "error";
 
   const stateClasses = isError
-    ? "border-[#B91C1C] bg-[#B91C1C] text-white"
+    ? "border-[#B91C1C] bg-[#B91C1C] text-white shadow-[0_12px_28px_rgb(185_28_28/26%)]"
     : isSpeechDetected
-      ? "mic-listening border-[#F59E0B] bg-[#15803D] text-white"
+      ? "mic-listening border-[#F59E0B] bg-[#15803D] text-white shadow-[0_12px_28px_rgb(21_128_61/26%)]"
       : isListening
-        ? "mic-listening border-[#F59E0B] bg-[#0B3D91] text-white"
+        ? "mic-listening border-[#F59E0B] bg-[#0A3678] text-white shadow-[0_12px_28px_rgb(10_54_120/26%)]"
         : isSpeaking || isStarting
-          ? "border-[#0B3D91] bg-white text-[#0B3D91]"
-          : "border-[#0B3D91] bg-[#0B3D91] text-white";
+          ? "border-[#0A3678] bg-white text-[#0A3678] shadow-md"
+          : "border-[#0A3678] bg-gradient-to-b from-[#0F4C9C] to-[#0A3678] text-white shadow-[0_12px_28px_rgb(10_54_120/24%)] hover:-translate-y-0.5";
 
   const statusTextColor = isError
     ? "text-[#B91C1C]"
     : isSpeechDetected
       ? "text-[#15803D]"
       : isSpeaking || isListening
-        ? "text-[#111827]"
-        : "text-[#4B5563]";
+        ? "text-[#0F172A]"
+        : "text-[#475569]";
 
   return (
     <div className="flex flex-col items-center">
@@ -40,31 +40,31 @@ export function MicButton({ micState, statusLabel, onClick }: MicButtonProps) {
         onClick={onClick}
         aria-label={statusLabel}
         aria-pressed={isListening}
-        className={`kiosk-focus-on-primary relative flex h-[160px] w-[160px] shrink-0 items-center justify-center rounded-full border-[6px] transition-colors ${stateClasses}`}
+        className={`kiosk-focus-on-primary relative flex h-[152px] w-[152px] shrink-0 items-center justify-center rounded-full border-[6px] transition-all active:translate-y-0 ${stateClasses}`}
       >
         {isProcessing || isStarting ? (
           <span
-            className={`mic-spinner ${isStarting ? "border-t-[#0B3D91]!" : ""}`}
+            className={`mic-spinner ${isStarting ? "border-t-[#0A3678]!" : ""}`}
             aria-hidden="true"
           />
         ) : isSpeaking ? (
-          <Icon name="speaker" size={68} />
+          <Icon name="speaker" size={64} />
         ) : isError ? (
-          <Icon name="warning" size={68} />
+          <Icon name="warning" size={64} />
         ) : (
-          <Icon name="mic" size={68} />
+          <Icon name="mic" size={64} />
         )}
       </button>
 
       <p
         aria-live="polite"
-        className={`mt-5 flex max-w-xl flex-wrap items-center justify-center gap-2.5 text-center text-[22px] font-bold leading-snug ${statusTextColor}`}
+        className={`mt-4 flex max-w-xl flex-wrap items-center justify-center gap-2 text-center text-[20px] font-bold leading-snug ${statusTextColor}`}
       >
-        {isListening && <Icon name="mic" size={26} />}
-        {isStarting && <Icon name="clock" size={26} />}
-        {isSpeaking && <Icon name="speaker" size={26} />}
-        {isProcessing && <Icon name="clock" size={26} />}
-        {isError && <Icon name="warning" size={26} />}
+        {isListening && <Icon name="mic" size={24} />}
+        {isStarting && <Icon name="clock" size={24} />}
+        {isSpeaking && <Icon name="speaker" size={24} />}
+        {isProcessing && <Icon name="clock" size={24} />}
+        {isError && <Icon name="warning" size={24} />}
         <span>{statusLabel}</span>
       </p>
     </div>
