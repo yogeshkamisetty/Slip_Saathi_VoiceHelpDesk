@@ -44,3 +44,10 @@ app:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.8-flash}
     tts-model: ${GEMINI_TTS_MODEL:gemini-3.8-flash-tts}
+  seed-demo-data: ${SEED_DEMO_DATA:false}
+  seed-passwords:
+    admin: ${SEED_ADMIN_PASSWORD:}
+    submgr1: ${SEED_SUBMGR1_PASSWORD:}
+    submgr2: ${SEED_SUBMGR2_PASSWORD:}
+    officer1: ${SEED_OFFICER1_PASSWORD:}
+    officer2: ${SEED_OFFICER2_PASSWORD:}

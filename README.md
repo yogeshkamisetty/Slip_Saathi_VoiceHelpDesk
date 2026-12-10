@@ -27,16 +27,18 @@ Starts PostgreSQL 16 + Java 21 Spring Boot (with embedded React UI) on port **80
 
 ---
 
-## Seeded Bank, Accounts & 5 Staff Logins
+## Seeded Bank, Accounts & Staff Roles
 **Bank:** `Grameen Sahakari Bank` across 2 Sub-Offices (`GSB-0142` Rampur Main, `GSB-0143` Tenali Sub-Office) with **9 demo customer accounts** (e.g. mobile `9848011223` / account `123456784521`, and sample passbook `50123456789` for `LAKSHMI DEVI`).
 
-| Role | Username | Password | Permissions |
-|---|---|---|---|
-| **Main Bank Manager (`ADMIN`)** | `manager.admin` | `Manager@123` | All branches, KYC Verify, High-Value `> ₹50,000` Approvals, Staff CRUD, Audit Logs |
-| **Sub-Manager 1 (`SUB_MANAGER`)** | `submgr.office1` | `SubMgr1@123` | Rampur (`GSB-0142`) KYC Verify → SMS, High-Value Approvals, Ledger |
-| **Sub-Manager 2 (`SUB_MANAGER`)** | `submgr.office2` | `SubMgr2@123` | Tenali (`GSB-0143`) KYC Verify → SMS, High-Value Approvals, Ledger |
-| **Bank Officer 1 (`OFFICER`)** | `officer.counter1` | `Officer1@123` | Rampur Counter Token Queue & Settle Tickets (`MARK SERVED`) |
-| **Bank Officer 2 (`OFFICER`)** | `officer.counter2` | `Officer2@123` | Tenali Counter Token Queue & Settle Tickets (`MARK SERVED`) |
+Demo staff accounts are only seeded when `SEED_DEMO_DATA=true` and passwords are provided via environment variables (`SEED_ADMIN_PASSWORD`, `SEED_SUBMGR1_PASSWORD`, `SEED_SUBMGR2_PASSWORD`, `SEED_OFFICER1_PASSWORD`, `SEED_OFFICER2_PASSWORD`):
+
+| Role | Username | Permissions |
+|---|---|---|
+| **Main Bank Manager (`ADMIN`)** | `manager.admin` | All branches, KYC Verify, High-Value `> ₹50,000` Approvals, Staff CRUD, Audit Logs |
+| **Sub-Manager 1 (`SUB_MANAGER`)** | `submgr.office1` | Rampur (`GSB-0142`) KYC Verify → SMS, High-Value Approvals, Ledger |
+| **Sub-Manager 2 (`SUB_MANAGER`)** | `submgr.office2` | Tenali (`GSB-0143`) KYC Verify → SMS, High-Value Approvals, Ledger |
+| **Bank Officer 1 (`OFFICER`)** | `officer.counter1` | Rampur Counter Token Queue & Settle Tickets (`MARK SERVED`) |
+| **Bank Officer 2 (`OFFICER`)** | `officer.counter2` | Tenali Counter Token Queue & Settle Tickets (`MARK SERVED`) |
 
 ---
 

@@ -19,3 +19,10 @@ app:
     mode: demo
   gemini:
     api-key: ""
+  seed-demo-data: true
+  seed-passwords:
+    admin: ${SEED_ADMIN_PASSWORD:Manager@123}
+    submgr1: ${SEED_SUBMGR1_PASSWORD:SubMgr1@123}
+    submgr2: ${SEED_SUBMGR2_PASSWORD:SubMgr2@123}
+    officer1: ${SEED_OFFICER1_PASSWORD:Officer1@123}
+    officer2: ${SEED_OFFICER2_PASSWORD:Officer2@123}

@@ -7,18 +7,9 @@ export interface StaffLoginProps {
   busy?: boolean;
 }
 
-const DEMO_ACCOUNTS = [
-  { role: "Main Bank Manager (ADMIN)", user: "manager.admin", pass: "Manager@123", scope: "All branches & audit logs" },
-  { role: "Sub-Manager — Rampur", user: "submgr.office1", pass: "SubMgr1@123", scope: "Rampur (GSB-0142) KYC & P1" },
-  { role: "Sub-Manager — Tenali", user: "submgr.office2", pass: "SubMgr2@123", scope: "Tenali (GSB-0143) KYC & P1" },
-  { role: "Bank Officer 1 — Rampur", user: "officer.counter1", pass: "Officer1@123", scope: "Counter queue (GSB-0142)" },
-  { role: "Bank Officer 2 — Tenali", user: "officer.counter2", pass: "Officer2@123", scope: "Counter queue (GSB-0143)" },
-];
-
 export function StaffLogin({ onSubmit, error, busy }: StaffLoginProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [showDemoHelp, setShowDemoHelp] = useState(false);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#FFFBF5] p-6 text-[#111827]">
@@ -99,44 +90,6 @@ export function StaffLogin({ onSubmit, error, busy }: StaffLoginProps) {
             {busy ? "Signing in…" : "Sign in to Bank Portal"}
           </button>
         </form>
-
-        <div className="rounded-[20px] border-2 border-[#DBEAFE] bg-[#EFF6FF] p-4">
-          <button
-            type="button"
-            onClick={() => setShowDemoHelp((v) => !v)}
-            className="flex w-full items-center justify-between text-left text-[18px] font-bold text-[#0B3D91]"
-          >
-            <span>Demo Staff Accounts (5 Seeded Logins)</span>
-            <span>{showDemoHelp ? "Hide ▲" : "Show ▼"}</span>
-          </button>
-          {showDemoHelp && (
-            <div className="mt-3 space-y-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <div
-                  key={acc.user}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#BFDBFE] bg-white px-3 py-2 text-[15px]"
-                >
-                  <div>
-                    <p className="font-bold text-[#0B3D91]">{acc.role}</p>
-                    <p className="text-[#4B5563]">
-                      <code>{acc.user}</code> / <code>{acc.pass}</code> • {acc.scope}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUsername(acc.user);
-                      setPassword(acc.pass);
-                    }}
-                    className="rounded-[10px] border border-[#0B3D91] bg-[#EFF6FF] px-3 py-1 font-bold text-[#0B3D91] hover:bg-[#DBEAFE]"
-                  >
-                    Fill
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
     </main>
   );
