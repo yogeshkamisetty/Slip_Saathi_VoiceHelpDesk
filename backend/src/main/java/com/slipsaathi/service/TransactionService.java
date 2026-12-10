@@ -110,13 +110,7 @@ public class TransactionService {
             "Insufficient account balance for this transaction.");
       }
       if ("withdraw".equals(txType)) {
-        BigDecimal withdrawnToday = today.equals(linkedAccount.getDailyWithdrawnDate())
-            ? linkedAccount.getDailyWithdrawn()
-            : BigDecimal.ZERO;
-        if (withdrawnToday.add(amount).compareTo(properties.banking().dailyWithdrawalLimit()) > 0) {
-          throw new ApiException(HttpStatus.BAD_REQUEST, "DAILY_LIMIT_EXCEEDED",
-              "Daily withdrawal limit exceeded for this account.");
-        }
+        validateAndNextDailyWithdrawn(linkedAccount, today, amount);
       }
     }
 
@@ -256,15 +250,13 @@ public class TransactionService {
         if (before.compareTo(amt) < 0) {
           throw new ApiException(HttpStatus.BAD_REQUEST, "INSUFFICIENT_FUNDS", "Insufficient funds at payout.");
         }
+        if ("withdraw".equals(ticket.getTxType())) {
+          BigDecimal nextDaily = validateAndNextDailyWithdrawn(account, today, amt);
+          account.setDailyWithdrawnDate(today);
+          account.setDailyWithdrawn(nextDaily);
+        }
         BigDecimal after = before.subtract(amt);
         account.setBalance(after);
-        if ("withdraw".equals(ticket.getTxType())) {
-          BigDecimal prevDaily = today.equals(account.getDailyWithdrawnDate())
-              ? account.getDailyWithdrawn()
-              : BigDecimal.ZERO;
-          account.setDailyWithdrawnDate(today);
-          account.setDailyWithdrawn(prevDaily.add(amt));
-        }
         accountRepo.save(account);
         saveLedger(account.getId(), ticket.getId(), "fd".equals(ticket.getTxType()) ? "FD_LOCK" : "DEBIT",
             amt, before, after,
@@ -292,6 +284,21 @@ public class TransactionService {
             l.getId(), l.getAccountId(), l.getEntryType(), l.getAmount(),
             l.getBalanceBefore(), l.getBalanceAfter(), l.getDescription(), l.getPerformedBy(), l.getCreatedAt()))
         .toList();
+  }
+
+  /**
+   * Computes today's updated cumulative withdrawal total and rejects payouts exceeding the daily limit.
+   */
+  private BigDecimal validateAndNextDailyWithdrawn(BankAccount account, String today, BigDecimal amount) {
+    BigDecimal withdrawnToday = today.equals(account.getDailyWithdrawnDate())
+        ? account.getDailyWithdrawn()
+        : BigDecimal.ZERO;
+    BigDecimal nextDaily = withdrawnToday.add(amount);
+    if (nextDaily.compareTo(properties.banking().dailyWithdrawalLimit()) > 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "DAILY_LIMIT_EXCEEDED",
+          "Daily withdrawal limit exceeded for this account.");
+    }
+    return nextDaily;
   }
 
   private void saveLedger(

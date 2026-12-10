@@ -364,6 +364,59 @@ class SlipSaathiBankingTests {
         .isEqualByComparingTo(afterDeposit);
   }
 
+  private String createWithdrawalTicket(BankAccount account, String branchCode, int amount, String lang, String remoteIp)
+      throws Exception {
+    String token = obtainOtpVerificationToken(account, "WITHDRAW", remoteIp);
+    MvcResult res = mockMvc.perform(post("/api/tickets")
+            .with(req -> {
+              req.setRemoteAddr(remoteIp);
+              return req;
+            })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"branchCode\":\"" + branchCode + "\",\"type\":\"withdraw\",\"accountId\":" + account.getId()
+                + ",\"amount\":" + amount + ",\"otpVerificationToken\":\"" + token + "\",\"lang\":\"" + lang + "\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("WAITING"))
+        .andReturn();
+    return objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText();
+  }
+
+  @Test
+  void enforcesDailyWithdrawalLimitAtServeTime() throws Exception {
+    String clientIp = "10.0.1.2";
+    BankAccount srinivas = accountRepo.findByAccountNumber("123456783306").orElseThrow();
+    BigDecimal initialBalance = srinivas.getBalance(); // 285,000.00
+    Cookie subMgr2 = loginAsFromIp("submgr.office2", "SubMgr2@123", clientIp);
+
+    // Create three tickets (50k + 50k + 40k) before any are served
+    String t1 = createWithdrawalTicket(srinivas, "GSB-0143", 50000, "en", clientIp);
+    String t2 = createWithdrawalTicket(srinivas, "GSB-0143", 50000, "en", clientIp);
+    String t3 = createWithdrawalTicket(srinivas, "GSB-0143", 40000, "en", clientIp);
+
+    mockMvc.perform(post("/api/staff/tickets/" + t1 + "/serve")
+            .with(req -> { req.setRemoteAddr(clientIp); return req; })
+            .cookie(subMgr2))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SERVED"));
+
+    mockMvc.perform(post("/api/staff/tickets/" + t2 + "/serve")
+            .with(req -> { req.setRemoteAddr(clientIp); return req; })
+            .cookie(subMgr2))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SERVED"));
+
+    mockMvc.perform(post("/api/staff/tickets/" + t3 + "/serve")
+            .with(req -> { req.setRemoteAddr(clientIp); return req; })
+            .cookie(subMgr2))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("DAILY_LIMIT_EXCEEDED"));
+
+    BankAccount reloaded = accountRepo.findById(srinivas.getId()).orElseThrow();
+    assertThat(reloaded.getBalance()).isEqualByComparingTo(initialBalance.subtract(new BigDecimal("100000")));
+    assertThat(reloaded.getDailyWithdrawn()).isEqualByComparingTo(new BigDecimal("100000"));
+    assertThat(ticketRepo.findById(t3).orElseThrow().getStatus()).isEqualTo("WAITING");
+  }
+
   @Test
   void enforcesAdminBoundariesBruteForceLockoutAndGeminiFallback() throws Exception {
     Cookie officer = loginAs("officer.counter1", "Officer1@123");
