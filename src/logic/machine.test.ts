@@ -74,11 +74,16 @@ describe("src/logic/machine", () => {
     expect(state.step).toBe("summary");
     expect(state.name).toBe("SAVITRI KUMARI");
 
-    // Print -> Token -> Restart
+    // Print -> Print failed returns to summary without scrubbing data
     const printed = transition(state, { type: "SUMMARY_PRINT" });
     expect(printed.state.step).toBe("print");
     expect(printed.effects.some((e) => e.type === "PRINT_SLIP")).toBe(true);
     expect(printed.effects.some((e) => e.type === "CREATE_TICKET")).toBe(true);
+
+    const printFailed = transition(printed.state, { type: "PRINT_FAILED" });
+    expect(printFailed.state.step).toBe("summary");
+    expect(printFailed.state.name).toBe("SAVITRI KUMARI");
+    expect(printFailed.effects).toEqual([]);
 
     const tokenDone = transition(printed.state, {
       type: "PRINT_COMPLETED",

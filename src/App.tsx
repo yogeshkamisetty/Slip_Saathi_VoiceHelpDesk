@@ -54,6 +54,7 @@ import {
   type MachineState,
 } from "./logic/machine";
 import { parseYesNo, type RecognizerInput } from "./logic/parser";
+import { submitTicketAndPrint } from "./logic/printSlip";
 import { getStepSamples } from "./logic/samples";
 import { formatINR } from "./logic/words";
 import {
@@ -468,54 +469,50 @@ export default function App() {
 
       if (printEffect && printEffect.type === "PRINT_SLIP") {
         void (async () => {
-          let createdToken: string | undefined;
-          if (ticketEffect && ticketEffect.type === "CREATE_TICKET") {
-            try {
-              const idemKey =
-                typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                  ? crypto.randomUUID()
-                  : `${Date.now()}-${Math.random()}`;
-              const otpTok = pendingOtpTokenRef.current;
-              const accId = pendingAccountIdRef.current ?? customerSession?.accountId;
-              pendingOtpTokenRef.current = undefined;
-              const res = await createTicket(
-                {
-                  ...ticketEffect.payload,
-                  accountId: accId,
-                  otpVerificationToken: otpTok,
-                  fdTenure: printEffect.slip.fdTenure,
-                  newAddress: printEffect.slip.newAddress,
-                },
-                idemKey,
-              );
-              createdToken = res.token;
+          const idemKey =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random()}`;
+          const otpTok = pendingOtpTokenRef.current;
+          const accId = pendingAccountIdRef.current ?? customerSession?.accountId;
+          pendingOtpTokenRef.current = undefined;
+
+          await submitTicketAndPrint({
+            slip: printEffect.slip,
+            ticketPayload:
+              ticketEffect && ticketEffect.type === "CREATE_TICKET"
+                ? {
+                    ...ticketEffect.payload,
+                    accountId: accId,
+                    otpVerificationToken: otpTok,
+                    fdTenure: printEffect.slip.fdTenure,
+                    newAddress: printEffect.slip.newAddress,
+                  }
+                : undefined,
+            createTicketFn: createTicket,
+            idempotencyKey: idemKey,
+            onPrint: (finalSlip) => {
               setTxErrorBanner(undefined);
-            } catch (err) {
-              createdToken = undefined;
-              if (err instanceof ApiHttpError) {
-                setTxErrorBanner(err.serverMessage || err.code);
-              }
-            }
-          }
-
-          const finalSlip: SlipData = {
-            ...printEffect.slip,
-            token: createdToken,
-          };
-          setPrintSlipData(finalSlip);
-
-          window.setTimeout(() => {
-            try {
-              window.print();
-            } catch {
-              // Ignore sandbox print dialog restrictions
-            }
-            window.setTimeout(() => setPrintSlipData(null), 30000);
-            dispatchRef.current({
-              type: "PRINT_COMPLETED",
-              token: createdToken,
-            });
-          }, 120);
+              setPrintSlipData(finalSlip);
+              window.setTimeout(() => {
+                try {
+                  window.print();
+                } catch {
+                  // Ignore sandbox print dialog restrictions
+                }
+                window.setTimeout(() => setPrintSlipData(null), 30000);
+                dispatchRef.current({
+                  type: "PRINT_COMPLETED",
+                  token: finalSlip.token,
+                });
+              }, 120);
+            },
+            onError: (message) => {
+              setPrintSlipData(null);
+              setTxErrorBanner(message);
+              dispatchRef.current({ type: "PRINT_FAILED" });
+            },
+          });
         })();
         return;
       }
@@ -1494,10 +1491,9 @@ export default function App() {
             data={buildSlipFromState(machineState)}
             onPrint={() => {
               const needsOtp =
-                !previewMode &&
-                (machineState.flowType === "withdraw" ||
-                  ((machineState.flowType === "fd" || machineState.flowType === "address") &&
-                    (customerSession !== null || pendingAccountIdRef.current !== undefined)));
+                machineState.flowType === "withdraw" ||
+                ((machineState.flowType === "fd" || machineState.flowType === "address") &&
+                  (customerSession !== null || pendingAccountIdRef.current !== undefined));
               if (needsOtp && !pendingOtpTokenRef.current) {
                 setOtpModalOpen(true);
                 return;

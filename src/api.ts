@@ -353,10 +353,6 @@ export async function createTicket(
   input: CreateTicketRequest,
   idempotencyKey?: string,
 ): Promise<CreateTicketResponse> {
-  await getHealth();
-  if (previewFallbackActive) {
-    return { id: `preview-${Date.now()}`, token: "A-001", status: "WAITING", priority: "STANDARD" };
-  }
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
 

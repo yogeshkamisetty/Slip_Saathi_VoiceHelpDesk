@@ -109,6 +109,7 @@ export type MachineEvent =
   | { type: "SUMMARY_CHANGE" }
   | { type: "SELECT_CHANGE_FIELD"; field: EditableStep }
   | { type: "PRINT_COMPLETED"; token?: string }
+  | { type: "PRINT_FAILED" }
   | { type: "TICKET_CREATED"; token: string }
   | { type: "UPDATE_SETTINGS"; settings: BranchSettings }
   | { type: "IDLE_WARN" }
@@ -747,6 +748,18 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
     return {
       state: scrubbed,
       effects: [speakEffect(scrubbed.lang, scrubbed.promptKey, scrubbed.promptParams)],
+    };
+  }
+
+  if (event.type === "PRINT_FAILED") {
+    if (state.step !== "print") return { state, effects: [] };
+    return {
+      state: {
+        ...state,
+        step: "summary",
+        promptKey: "summary.ask",
+      },
+      effects: [],
     };
   }
 
