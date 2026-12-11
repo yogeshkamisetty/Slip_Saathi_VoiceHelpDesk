@@ -7,6 +7,7 @@ import {
   KioskUtilityBar,
   PurposeScreen,
   SafetyBanner,
+  SlipPrint,
   StaffLogin,
   StartScreen,
   SummaryCard,
@@ -198,7 +199,7 @@ describe("multilingual UI strings & components", () => {
     expect(html).not.toContain("Officer1@123");
   });
 
-  it("renders BrandLogo in brand and light tones", () => {
+  it("renders BrandLogo across brand, light, mono, and SlipPrint", () => {
     const brandHtml = renderToStaticMarkup(createElement(BrandLogo, { size: 48 }));
     expect(brandHtml).toContain('width="48"');
     expect(brandHtml).toContain("#0A3678");
@@ -207,5 +208,23 @@ describe("multilingual UI strings & components", () => {
     const lightHtml = renderToStaticMarkup(createElement(BrandLogo, { size: 32, tone: "light" }));
     expect(lightHtml).toContain("#FFFFFF");
     expect(lightHtml).toContain("#F59E0B");
+
+    const slipHtml = renderToStaticMarkup(
+      createElement(SlipPrint, {
+        data: {
+          bankName: "Grameen Sahakari Bank",
+          branchName: "Chandrampalem Sub-Office",
+          branchCode: "GSB-0142",
+          date: "11 Dec 2026",
+          type: "deposit",
+          accountNumber: "123456784521",
+          name: "SAVITRI DEVI",
+          amount: 5000,
+          amountWords: "Five Thousand Only",
+        },
+      }),
+    );
+    expect(slipHtml).toContain("currentColor");
+    expect(slipHtml).toContain("Grameen Sahakari Bank");
   });
 });

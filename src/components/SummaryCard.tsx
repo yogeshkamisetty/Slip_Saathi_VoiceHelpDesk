@@ -5,6 +5,7 @@ import {
   maskAccountNumber,
   translateLabel,
 } from "../utils/format";
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 
 export interface SummaryCardProps {
@@ -40,11 +41,14 @@ export function SummaryCard({ t, data, otpVerified = false, onPrint, onChange }:
   return (
     <div className="kiosk-card mx-auto w-full max-w-3xl overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#DCE4EE] bg-[#EBF2FD] px-5 py-4 md:px-7">
-        <div>
-          <p className="text-[14px] font-bold uppercase tracking-wider text-[#0A3678]">
-            {data.bankName} • {data.branchCode}
-          </p>
-          <p className="text-[20px] font-black text-[#0F172A]">{data.branchName}</p>
+        <div className="flex items-center gap-3">
+          <BrandLogo size={30} className="shrink-0" />
+          <div>
+            <p className="text-[14px] font-bold uppercase tracking-wider text-[#0A3678]">
+              {data.bankName} • {data.branchCode}
+            </p>
+            <p className="text-[20px] font-black text-[#0F172A]">{data.branchName}</p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

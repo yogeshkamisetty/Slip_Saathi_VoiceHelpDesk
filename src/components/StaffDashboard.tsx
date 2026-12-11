@@ -1,5 +1,6 @@
 import type { Lang, Ticket } from "../types";
 import { formatIndianCurrency, formatTicketTime } from "../utils/format";
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 
 export interface StaffDashboardStats {
@@ -35,8 +36,8 @@ export function StaffDashboard({ tickets, stats, onServe }: StaffDashboardProps)
       <div className="mx-auto max-w-[1280px]">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-[#E5E7EB] pb-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-[20px] border-2 border-[#0B3D91] bg-white text-[#0B3D91]">
-              <Icon name="staff" size={36} />
+            <div className="flex h-16 w-16 items-center justify-center rounded-[20px] border-2 border-[#0A3678] bg-white">
+              <BrandLogo size={34} />
             </div>
             <div>
               <h1 className="text-[32px] font-bold leading-snug md:text-[40px]">Staff help desk</h1>

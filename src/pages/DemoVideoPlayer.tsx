@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BrandLogo } from "../components/BrandLogo";
 import { Icon } from "../components/Icon";
 import { getOrCreateSharedAudioContext } from "../speech/output";
 
@@ -198,7 +199,8 @@ export function DemoVideoPlayer({ onExit }: { onExit?: () => void }) {
     <main className="min-h-screen bg-[#111827] px-4 py-6 text-white md:px-8">
       <div className="mx-auto max-w-[1280px] space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="flex items-center gap-3">
+            <BrandLogo size={30} tone="light" className="shrink-0" />
             <p className="text-[20px] font-bold text-white">
               Slip Saathi — Product Demo Video (16:9 • 1:25)
             </p>
@@ -261,10 +263,10 @@ export function DemoVideoPlayer({ onExit }: { onExit?: () => void }) {
 
             {currentScene.id === 2 && (
               <div className="flex flex-col items-center space-y-5">
-                <div className="flex h-20 w-20 items-center justify-center rounded-[20px] border-2 border-[#0B3D91] bg-white text-[#0B3D91]">
-                  <Icon name="phone" size={44} />
+                <div className="flex h-20 w-20 items-center justify-center rounded-[20px] border-2 border-[#0A3678] bg-white shadow-xs">
+                  <BrandLogo size={48} />
                 </div>
-                <h2 className="text-[38px] font-black text-[#0B3D91] md:text-[50px]">
+                <h2 className="text-[38px] font-black text-[#0A3678] md:text-[50px]">
                   Slip Saathi
                 </h2>
                 <div className="flex h-[136px] w-[136px] items-center justify-center rounded-full border-[6px] border-[#0B3D91] bg-[#0B3D91] text-white">
@@ -329,8 +331,9 @@ export function DemoVideoPlayer({ onExit }: { onExit?: () => void }) {
             )}
 
             {currentScene.id === 6 && (
-              <div className="space-y-5">
-                <h2 className="text-[42px] font-black text-[#0B3D91] md:text-[56px]">
+              <div className="flex flex-col items-center space-y-5">
+                <BrandLogo size={56} />
+                <h2 className="text-[42px] font-black text-[#0A3678] md:text-[56px]">
                   Try Slip Saathi Today
                 </h2>
                 <p className="text-[24px] font-bold text-[#111827]">

@@ -1,5 +1,6 @@
 import type { SlipData } from "../types";
 import { formatIndianCurrency, getOrderedDenominations, maskAccountNumber } from "../utils/format";
+import { BrandLogo } from "./BrandLogo";
 
 export interface SlipPrintProps {
   data: SlipData;
@@ -24,9 +25,12 @@ export function SlipPrint({ data }: SlipPrintProps) {
       className="print-slip mx-auto w-full max-w-[148mm] border-2 border-black bg-white p-[6mm] text-black"
     >
       <header className="border-b-2 border-black pb-3 text-center">
-        <h1 className="break-words text-[24px] font-black leading-snug text-black">
-          {data.bankName}
-        </h1>
+        <div className="flex items-center justify-center gap-2.5">
+          <BrandLogo size={26} tone="mono" className="shrink-0" />
+          <h1 className="break-words text-[24px] font-black leading-snug text-black">
+            {data.bankName}
+          </h1>
+        </div>
         <p className="mt-1 break-words text-[20px] font-semibold text-black">
           {data.branchName} • Code: {data.branchCode}
         </p>

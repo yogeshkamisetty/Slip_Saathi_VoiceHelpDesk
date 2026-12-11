@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BrandLogo } from "../components/BrandLogo";
 import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import {
@@ -494,8 +495,9 @@ export function VoiceLab() {
       <div className="mx-auto max-w-5xl space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-[#E5E7EB] pb-6">
           <div>
-            <p className="text-[20px] font-bold text-[#0B3D91]">
-              Slip Saathi — Engineering Voice Lab (/lab)
+            <p className="flex items-center gap-2 text-[20px] font-bold text-[#0A3678]">
+              <BrandLogo size={24} className="shrink-0" />
+              <span>Slip Saathi — Engineering Voice Lab (/lab)</span>
             </p>
             <h1 className="text-[34px] font-bold leading-snug md:text-[42px]">
               Real Speech &amp; Parser Accuracy Bench
