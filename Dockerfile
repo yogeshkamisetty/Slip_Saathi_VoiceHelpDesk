@@ -29,4 +29,5 @@ ENV PORT=8081
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD wget -q --spider http://127.0.0.1:8081/api/health || exit 1
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# Full path: Zoho AppSail starts the container without the image's PATH
+ENTRYPOINT ["/opt/java/openjdk/bin/java", "-jar", "/app/app.jar"]
