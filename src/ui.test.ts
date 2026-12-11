@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import rawBundle from "../seed/strings.json";
 import {
+  BrandLogo,
   KioskUtilityBar,
   PurposeScreen,
   SafetyBanner,
@@ -195,5 +196,16 @@ describe("multilingual UI strings & components", () => {
     expect(html).toContain("OFFICER");
     expect(html).not.toContain("Manager@123");
     expect(html).not.toContain("Officer1@123");
+  });
+
+  it("renders BrandLogo in brand and light tones", () => {
+    const brandHtml = renderToStaticMarkup(createElement(BrandLogo, { size: 48 }));
+    expect(brandHtml).toContain('width="48"');
+    expect(brandHtml).toContain("#0A3678");
+    expect(brandHtml).toContain("#D97706");
+
+    const lightHtml = renderToStaticMarkup(createElement(BrandLogo, { size: 32, tone: "light" }));
+    expect(lightHtml).toContain("#FFFFFF");
+    expect(lightHtml).toContain("#F59E0B");
   });
 });

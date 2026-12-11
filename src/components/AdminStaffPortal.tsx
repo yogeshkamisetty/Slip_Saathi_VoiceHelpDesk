@@ -21,6 +21,7 @@ import {
 } from "../api";
 import type { StaffSession, Ticket } from "../types";
 import { formatIndianCurrency } from "../utils/format";
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 
 export interface AdminStaffPortalProps {
@@ -273,7 +274,7 @@ export function AdminStaffPortal({
         <header className="kiosk-card flex flex-wrap items-center justify-between gap-4 p-5">
           <div className="flex items-center gap-4">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[16px] bg-[#0A3678] text-white shadow-xs">
-              <Icon name="staff" size={28} />
+              <BrandLogo size={32} tone="light" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">

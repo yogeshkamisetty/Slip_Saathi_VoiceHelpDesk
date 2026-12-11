@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { MicState, StepIconName, TFn } from "../types";
 import { translateLabel } from "../utils/format";
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 import { MicButton } from "./MicButton";
 
@@ -81,6 +82,7 @@ export function StepLayout({
             )}
             <div className="px-1">
               <div className="flex flex-wrap items-center gap-2">
+                <BrandLogo size={24} className="shrink-0" />
                 <p className="text-[19px] font-black leading-snug text-[#0A3678]">{appName}</p>
                 <span className="rounded-full bg-[#EBF2FD] px-3 py-0.5 text-[15px] font-bold text-[#0A3678]">
                   {stepLabel}

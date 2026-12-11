@@ -1,3 +1,4 @@
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 
 export interface StartScreenProps {
@@ -35,8 +36,9 @@ export function StartScreen({
         <span className="rounded-full border border-[#DCE4EE] bg-white px-3.5 py-1">English</span>
       </div>
 
-      <h1 className="mb-5 text-[32px] font-black tracking-tight text-[#0A3678] md:text-[42px]">
-        {title}
+      <h1 className="mb-5 flex items-center justify-center gap-3 text-[32px] font-black tracking-tight text-[#0A3678] md:text-[42px]">
+        <BrandLogo size={42} className="shrink-0" />
+        <span>{title}</span>
       </h1>
 
       <button

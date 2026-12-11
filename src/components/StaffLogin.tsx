@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BrandLogo } from "./BrandLogo";
 import { Icon } from "./Icon";
 
 export interface StaffLoginProps {
@@ -24,7 +25,7 @@ export function StaffLogin({ onSubmit, error, busy }: StaffLoginProps) {
           <div className="border-b border-[#DCE4EE] bg-[#EBF2FD] px-6 py-5 md:px-8">
             <div className="flex items-center gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[16px] bg-[#0A3678] text-white shadow-xs">
-                <Icon name="lock" size={28} />
+                <BrandLogo size={32} tone="light" />
               </div>
               <div>
                 <p className="text-[13px] font-black uppercase tracking-wider text-[#0A3678]">

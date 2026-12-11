@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="public/logo.svg" alt="Slip Saathi logo" width="56" />
+</p>
+
 # Slip Saathi — Java Spring Boot Voice Banking Help Desk
 
 A multilingual **Java 21 + Spring Boot 3.4 + Maven + PostgreSQL** banking help desk that helps low-literacy and rural customers fill Cash Deposit slips, OTP-verified Cash Withdrawal slips, Fixed Deposit (FD) forms, Address Change requests (applied when served by staff), and online New Account KYC registrations in **Telugu, Hindi, and Indian English**.

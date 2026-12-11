@@ -1,5 +1,6 @@
 export { AccountProgress, type AccountProgressProps } from "./AccountProgress";
 export { AmountDisplay, type AmountDisplayProps } from "./AmountDisplay";
+export { BrandLogo, type BrandLogoProps } from "./BrandLogo";
 export {
   ChoiceButtons,
   type ChoiceButtonsProps,
