@@ -398,15 +398,7 @@ function sumNotes(notes: Notes): number {
   );
 }
 
-async function blobToJpegBase64(blob: Blob): Promise<string> {
-  const arrayBuffer = await blob.arrayBuffer();
-  const bytes = new Uint8Array(arrayBuffer);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return window.btoa(binary);
-}
+import { resizePassbookBlobToJpegBase64 } from "../utils/passbookImage";
 
 export function DemoSwitcher() {
   const [screen, setScreen] = useState<DemoScreenId>("start");
@@ -442,7 +434,6 @@ export function DemoSwitcher() {
     retries: 7,
     staffCalls: 3,
   });
-  const [staffPasscode, setStaffPasscode] = useState("demo123");
   const [loginError, setLoginError] = useState<string | undefined>(undefined);
   const [previewMode, setPreviewMode] = useState<boolean>(isPreviewMode());
   const [cloudVoiceEnabled, setCloudVoiceEnabled] = useState(false);
@@ -755,7 +746,7 @@ export function DemoSwitcher() {
               setScreen("passbook-busy");
               void (async () => {
                 try {
-                  const base64 = await blobToJpegBase64(blob);
+                  const base64 = await resizePassbookBlobToJpegBase64(blob);
                   const result = await readPassbook(base64, "image/jpeg");
                   setAccountDigits(result.accountNumber);
                   if (result.name) setHolderName(result.name.toUpperCase());

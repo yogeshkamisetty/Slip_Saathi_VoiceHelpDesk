@@ -6,7 +6,12 @@ import {
   type BrowserSpeechRecognitionInstance,
   type ListenState,
 } from "./input";
-import { buildPlaybackPlan, createVoiceOutput, splitIntoSentences } from "./output";
+import {
+  buildPlaybackPlan,
+  createVoiceOutput,
+  listAvailableVoiceLanguages,
+  splitIntoSentences,
+} from "./output";
 
 class FakeRecognition implements BrowserSpeechRecognitionInstance {
   static instances: FakeRecognition[] = [];
@@ -18,10 +23,12 @@ class FakeRecognition implements BrowserSpeechRecognitionInstance {
   interimResults = false;
   maxAlternatives = 1;
   onaudiostart: (() => void) | null = null;
+  onstart: (() => void) | null = null;
   onspeechstart: (() => void) | null = null;
   onresult: BrowserSpeechRecognitionInstance["onresult"] = null;
   onerror: BrowserSpeechRecognitionInstance["onerror"] = null;
   onend: (() => void) | null = null;
+  processLocally?: boolean;
 
   started = false;
   aborted = false;
@@ -291,6 +298,42 @@ describe("V1 listening engine (src/speech/input)", () => {
       engine: "browser",
     });
   });
+
+  it("does NOT force processLocally=true by default and clears starting spinner on onstart", async () => {
+    FakeRecognition.reset();
+    const states: ListenState[] = [];
+    const engine = createBrowserSpeechEngine({
+      isSecureContext: true,
+      provider: {
+        id: "browser-web-speech",
+        displayName: "Fake Chromium",
+        supportsOnDeviceHint: true,
+        isAvailable: () => true,
+        getConstructor: () => FakeRecognition,
+        isOnDeviceSupported: () => true,
+      },
+    });
+
+    const p = engine.listen({ lang: "te", expect: "purpose", onState: (s) => states.push(s) });
+    await vi.waitFor(() => expect(FakeRecognition.instances.length).toBe(1));
+    const rec = FakeRecognition.instances[0];
+    expect(rec.lang).toBe("te-IN");
+    expect(rec.processLocally).toBeUndefined();
+
+    rec.onstart?.();
+    expect(states).toContain("listening");
+    rec.onresult?.({
+      results: {
+        length: 1,
+        0: Object.assign([{ transcript: "డబ్బు జమ చేయాలి", confidence: 0.9 }], {
+          isFinal: true,
+          length: 1,
+        }),
+      },
+    });
+    rec.finish();
+    expect((await p).alternatives).toEqual(["డబ్బు జమ చేయాలి"]);
+  });
 });
 
 describe("V2 voice output & sentence splitting (src/speech/output)", () => {
@@ -351,5 +394,104 @@ describe("V2 voice output & sentence splitting (src/speech/output)", () => {
     expect(ok).toBe(true);
     expect(fetchCloudTts).toHaveBeenCalledTimes(1);
     expect(playBlob).toHaveBeenCalledWith(fakeBlob, expect.any(Object));
+  });
+
+  it("guards missing Tamil (ta) audio clips so zero 404 /audio/ta/ requests occur", () => {
+    const plan = buildPlaybackPlan("ta", "purpose.ask");
+    expect(plan[0]?.kind).toBe("fixedClip");
+    if (plan[0]?.kind === "fixedClip") {
+      expect(plan[0].clipUrl).toBe("");
+    }
+  });
+
+  it("rescues interim transcript when browser fires no-speech error after hearing words", async () => {
+    FakeRecognition.reset();
+    const engine = createBrowserSpeechEngine({
+      isSecureContext: true,
+      getConstructor: () => FakeRecognition,
+    });
+    const promise = engine.listen({ lang: "hi", expect: "amount" });
+    await vi.waitFor(() => expect(FakeRecognition.instances.length).toBe(1));
+    const rec = FakeRecognition.instances[0];
+    rec.onaudiostart?.();
+    rec.onresult?.({
+      results: {
+        length: 1,
+        0: Object.assign([{ transcript: "दो हजार" }], { isFinal: false, length: 1 }),
+      },
+    });
+    rec.onerror?.({ error: "no-speech" });
+    rec.finish();
+
+    expect(await promise).toEqual({
+      alternatives: ["दो हजार"],
+      engine: "browser",
+    });
+  });
+
+  it("does not deadlock cancel() when browser fails to emit onend after abort()", async () => {
+    FakeRecognition.reset();
+    const engine = createBrowserSpeechEngine({
+      isSecureContext: true,
+      getConstructor: () => FakeRecognition,
+      cancelTimeoutMs: 40,
+    });
+    const p = engine.listen({ lang: "en", expect: "purpose" });
+    await vi.waitFor(() => expect(FakeRecognition.instances.length).toBe(1));
+    const rec = FakeRecognition.instances[0];
+    rec.autoFinishOnAbort = false;
+
+    const start = Date.now();
+    await engine.cancel();
+    expect(Date.now() - start).toBeLessThan(300);
+    expect(engine.isActive).toBe(false);
+    // Cleanly settle orphaned promise
+    rec.finish();
+    await expect(p).rejects.toBeInstanceOf(SpeechInputFailure);
+  });
+
+  it("never calls /api/speak in local mode when local MP3 fails and OS voice is missing", async () => {
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const output = createVoiceOutput(
+      {},
+      {
+        playAudioUrl: vi.fn().mockResolvedValue(false),
+        hasBrowserVoiceForLang: vi.fn().mockResolvedValue(false),
+        speakWithBrowserVoice: vi.fn().mockResolvedValue(false),
+      },
+    );
+    output.unlock();
+    const ok = await output.speak("te", "purpose.ask");
+    expect(ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("queries speechSynthesis voices only once inside listAvailableVoiceLanguages()", async () => {
+    const getVoicesSpy = vi.fn().mockReturnValue([
+      { name: "Google Indian English", lang: "en-IN" },
+      { name: "Google Hindi", lang: "hi-IN" },
+    ]);
+    const originalWindow = globalThis.window;
+    vi.stubGlobal("window", {
+      speechSynthesis: {
+        getVoices: getVoicesSpy,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    try {
+      const langs = await listAvailableVoiceLanguages();
+      expect(langs).toEqual({
+        en: "Google Indian English",
+        hi: "Google Hindi",
+        te: null,
+        ta: null,
+      });
+      expect(getVoicesSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.stubGlobal("window", originalWindow);
+    }
   });
 });

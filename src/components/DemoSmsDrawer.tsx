@@ -74,9 +74,9 @@ export function DemoSmsDrawer({ open, initialMobile, onClose }: DemoSmsDrawerPro
       >
         <div className="flex items-center justify-between border-b border-[#DCE4EE] pb-3.5">
           <div>
-            <h2 className="text-[21px] font-black text-[#0A3678]">Simulated Mobile SMS Inbox</h2>
-            <p className="text-[14px] font-semibold text-[#475569]">
-              Staff-only simulated gateway for OTP &amp; Account Verified alerts
+            <h2 className="text-[20px] font-black text-[#0A3678]">Local Demo SMS Inbox</h2>
+            <p className="text-[13px] font-semibold text-[#475569]">
+              On-device simulated gateway (Local Demo Mode) — no real SMS sent
             </p>
           </div>
           <button

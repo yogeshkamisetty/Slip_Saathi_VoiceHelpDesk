@@ -255,8 +255,9 @@ describe("src/logic/machine", () => {
       { type: "OPEN_PASSBOOK" },
       { type: "PASSBOOK_ERROR", errorKey: "passbook.unreadable" },
     ]);
-    // Error speaks the reason and returns to saying the number (account step)
-    expect(state.step).toBe("account");
+    // Error keeps user on passbook screen so PassbookCapture error frame & retry remain visible
+    expect(state.step).toBe("passbook");
+    expect(state.passbookErrorKey).toBe("passbook.unreadable");
     expect(state.errorKey).toBe("passbook.unreadable");
     expect(effects.some((e) => e.type === "SPEAK" && e.key === "passbook.unreadable")).toBe(true);
 

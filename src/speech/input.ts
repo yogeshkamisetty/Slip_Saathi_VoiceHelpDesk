@@ -1,6 +1,27 @@
 import { parseDigits } from "../logic/parser";
 import type { Lang } from "../types";
 import { playShortTurnBeep, POST_SPEECH_GUARD_MS } from "./output";
+import {
+  defaultBrowserSpeechProvider,
+  getBcp47ForLang,
+  type BrowserSpeechAlternative,
+  type BrowserSpeechErrorEvent,
+  type BrowserSpeechEvent,
+  type BrowserSpeechRecognitionConstructor,
+  type BrowserSpeechRecognitionInstance,
+  type BrowserSpeechResult,
+  type SpeechProvider,
+} from "./provider";
+
+export type {
+  BrowserSpeechAlternative,
+  BrowserSpeechErrorEvent,
+  BrowserSpeechEvent,
+  BrowserSpeechRecognitionConstructor,
+  BrowserSpeechRecognitionInstance,
+  BrowserSpeechResult,
+  SpeechProvider,
+};
 
 export type ListenExpectType =
   | "language"
@@ -24,6 +45,8 @@ export interface ListenOptions {
   lang: Lang;
   expect: ListenExpectType;
   digitsNeeded?: number;
+  /** Default false: do NOT silently downgrade te-IN / hi-IN to en-IN. */
+  allowEnglishFallback?: boolean;
   onInterim?: (text: string) => void;
   onState?: (state: ListenState) => void;
 }
@@ -34,12 +57,14 @@ export interface ListenResult {
 }
 
 export type SpeechFailureCode =
+  | "insecure-context"
   | "no-speech"
   | "audio-capture"
   | "not-allowed"
   | "network"
   | "aborted"
   | "low-confidence"
+  | "language-not-supported"
   | "unsupported";
 
 export class SpeechInputFailure extends Error {
@@ -72,61 +97,6 @@ export class SpeechInputFailure extends Error {
   }
 }
 
-export interface BrowserSpeechAlternative {
-  readonly transcript: string;
-  readonly confidence?: number;
-}
-
-export interface BrowserSpeechResult {
-  readonly isFinal: boolean;
-  readonly length: number;
-  [index: number]: BrowserSpeechAlternative;
-}
-
-export interface BrowserSpeechEvent {
-  readonly resultIndex?: number;
-  readonly results: {
-    readonly length: number;
-    [index: number]: BrowserSpeechResult;
-  };
-}
-
-export interface BrowserSpeechErrorEvent {
-  readonly error: string;
-}
-
-export interface BrowserSpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onaudiostart?: (() => void) | null;
-  onspeechstart?: (() => void) | null;
-  onresult: ((event: BrowserSpeechEvent) => void) | null;
-  onerror: ((event: BrowserSpeechErrorEvent) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-  abort(): void;
-}
-
-export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognitionInstance;
-
-export interface SpeechRecognitionEngine {
-  readonly isSupported: boolean;
-  readonly isActive: boolean;
-  listen(options: ListenOptions): Promise<ListenResult>;
-  cancel(): Promise<void>;
-  checkPermission(): Promise<"granted" | "denied" | "prompt" | "unknown">;
-}
-
-const LOCALE_BY_LANG: Record<Lang, string> = {
-  en: "en-IN",
-  hi: "hi-IN",
-  te: "te-IN",
-  ta: "ta-IN",
-};
-
 /**
  * 'language' and 'name' turns ALWAYS use en-IN; others use the selected language locale.
  */
@@ -137,26 +107,22 @@ export function resolveSpeechInputLocale(
   if (expectOrStep === "language" || expectOrStep === "name" || expectOrStep === "start") {
     return "en-IN";
   }
-  return LOCALE_BY_LANG[lang] ?? "en-IN";
+  return getBcp47ForLang(lang);
 }
 
 export interface BrowserSpeechEngineDeps {
+  provider?: SpeechProvider;
   isSecureContext?: boolean;
   getConstructor?: () => BrowserSpeechRecognitionConstructor | null;
   waitForOutputQuiet?: () => Promise<void>;
   playBeep?: () => Promise<void>;
   onNotice?: (noticeKey: string) => void;
+  /** Opt-in only: do NOT force Chromium `processLocally=true` unless language packs are installed. */
+  preferOnDevice?: boolean;
+  startupWatchdogMs?: number;
   noSpeechTimeoutMs?: number;
   maxTurnTimeoutMs?: number;
-}
-
-function defaultGetConstructor(): BrowserSpeechRecognitionConstructor | null {
-  if (typeof window === "undefined") return null;
-  const win = window as unknown as {
-    SpeechRecognition?: BrowserSpeechRecognitionConstructor;
-    webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+  cancelTimeoutMs?: number;
 }
 
 export async function queryMicrophonePermission(): Promise<
@@ -182,8 +148,11 @@ export async function queryMicrophonePermission(): Promise<
 export function createBrowserSpeechEngine(
   deps: BrowserSpeechEngineDeps = {},
 ): SpeechRecognitionEngine {
+  const provider = deps.provider ?? defaultBrowserSpeechProvider;
+  const startupWatchdogMs = deps.startupWatchdogMs ?? 6_000;
   const noSpeechMs = deps.noSpeechTimeoutMs ?? 8_000;
   const maxTurnMs = deps.maxTurnTimeoutMs ?? 12_000;
+  const cancelTimeoutMs = deps.cancelTimeoutMs ?? 800;
   const playBeep = deps.playBeep ?? playShortTurnBeep;
 
   let activeInstance: BrowserSpeechRecognitionInstance | null = null;
@@ -197,18 +166,38 @@ export function createBrowserSpeechEngine(
   };
 
   const getCtor = (): BrowserSpeechRecognitionConstructor | null =>
-    deps.getConstructor ? deps.getConstructor() : defaultGetConstructor();
+    deps.getConstructor ? deps.getConstructor() : provider.getConstructor();
 
+  /**
+   * Cancels any active recognition and waits for `onend` — bounded by `cancelTimeoutMs`
+   * so a browser that fails to emit `onend` after `abort()` can NEVER deadlock future mic taps.
+   */
   const cancelCurrentInternal = async (): Promise<void> => {
-    if (activeInstance) {
+    const instance = activeInstance;
+    if (instance) {
       try {
-        activeInstance.abort();
+        instance.abort();
       } catch {
         // Ignore abort errors
       }
     }
-    if (activeEndPromise) {
-      await activeEndPromise;
+    const pendingEnd = activeEndPromise;
+    if (pendingEnd) {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          if (activeInstance === instance) activeInstance = null;
+          if (activeEndPromise === pendingEnd) activeEndPromise = null;
+          done();
+        }, cancelTimeoutMs);
+        void pendingEnd.then(done, done);
+      });
     }
   };
 
@@ -223,7 +212,6 @@ export function createBrowserSpeechEngine(
     | { kind: "error"; rawError: string }
     | { kind: "cancelled" }
   > => {
-    // Rule 1: Never call start() while one is active — cancel old one and wait for its onend
     if (activeInstance || activeEndPromise) {
       await cancelCurrentInternal();
     }
@@ -231,7 +219,6 @@ export function createBrowserSpeechEngine(
       return { kind: "cancelled" };
     }
 
-    // Rule 9: Never start listening while audio plays; wait 250 ms after it ends
     if (deps.waitForOutputQuiet) {
       await deps.waitForOutputQuiet();
     }
@@ -239,12 +226,22 @@ export function createBrowserSpeechEngine(
       return { kind: "cancelled" };
     }
 
-    // Rule 1: Create a brand NEW recognition object for every turn
     const recognition = new params.Ctor();
     recognition.lang = params.locale;
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.maxAlternatives = 3;
+
+    // Do NOT force `recognition.processLocally = true` by default!
+    // In Chromium 135+, forcing processLocally without installed en-IN / hi-IN / te-IN
+    // on-device language packs causes Chrome to hang in "starting" or fail all 3 languages.
+    if (deps.preferOnDevice && provider.supportsOnDeviceHint) {
+      try {
+        recognition.processLocally = true;
+      } catch {
+        // Ignore unsupported setter
+      }
+    }
 
     activeInstance = recognition;
     params.onState?.("starting");
@@ -262,18 +259,18 @@ export function createBrowserSpeechEngine(
       let lastInterimText = "";
       let rawErrorCode: string | null = null;
       let timedOutNoSpeech = false;
+      let timeoutStopped = false;
+      let audioStarted = false;
 
+      let startupTimer: ReturnType<typeof setTimeout> | undefined;
       let noSpeechTimer: ReturnType<typeof setTimeout> | undefined;
       let maxTurnTimer: ReturnType<typeof setTimeout> | undefined;
+      let forceFinalizeTimer: ReturnType<typeof setTimeout> | undefined;
 
-      const clearTimers = () => {
-        if (noSpeechTimer !== undefined) {
-          clearTimeout(noSpeechTimer);
-          noSpeechTimer = undefined;
-        }
-        if (maxTurnTimer !== undefined) {
-          clearTimeout(maxTurnTimer);
-          maxTurnTimer = undefined;
+      const clearStartupTimer = () => {
+        if (startupTimer !== undefined) {
+          clearTimeout(startupTimer);
+          startupTimer = undefined;
         }
       };
 
@@ -282,6 +279,50 @@ export function createBrowserSpeechEngine(
           clearTimeout(noSpeechTimer);
           noSpeechTimer = undefined;
         }
+      };
+
+      const clearTimers = () => {
+        clearStartupTimer();
+        clearNoSpeechTimer();
+        if (maxTurnTimer !== undefined) {
+          clearTimeout(maxTurnTimer);
+          maxTurnTimer = undefined;
+        }
+        if (forceFinalizeTimer !== undefined) {
+          clearTimeout(forceFinalizeTimer);
+          forceFinalizeTimer = undefined;
+        }
+      };
+
+      const stopWithHardFallback = () => {
+        if (settled) return;
+        try {
+          recognition.stop();
+        } catch {
+          finalizeOnce();
+          return;
+        }
+        // Guarantee the spinner can NEVER hang forever if Chrome fails to emit `onend`.
+        if (forceFinalizeTimer !== undefined) clearTimeout(forceFinalizeTimer);
+        forceFinalizeTimer = setTimeout(() => {
+          if (!settled) {
+            try {
+              recognition.abort();
+            } catch {
+              // Ignore abort errors
+            }
+            finalizeOnce();
+          }
+        }, 500);
+      };
+
+      const startNoSpeechTimer = () => {
+        clearNoSpeechTimer();
+        noSpeechTimer = setTimeout(() => {
+          timedOutNoSpeech = true;
+          timeoutStopped = true;
+          stopWithHardFallback();
+        }, noSpeechMs);
       };
 
       const finalizeOnce = () => {
@@ -312,8 +353,12 @@ export function createBrowserSpeechEngine(
           return;
         }
 
-        // Rule 3: If the turn ends with only interim text, return the last interim text
-        if (lastInterimText.length > 0 && !rawErrorCode) {
+        // Preserve interim transcript if turn ended with no-speech, timeout-triggered abort, or null error!
+        const recoverableError =
+          rawErrorCode === null ||
+          rawErrorCode === "no-speech" ||
+          (rawErrorCode === "aborted" && timeoutStopped);
+        if (lastInterimText.length > 0 && recoverableError) {
           params.onState?.("processing");
           resolveAttempt({
             kind: "ok",
@@ -327,13 +372,34 @@ export function createBrowserSpeechEngine(
         resolveAttempt({ kind: "error", rawError: effectiveError });
       };
 
+      // Delay speech timeout until `onaudiostart` so permission dialogs don't burn listening time!
+      startupTimer = setTimeout(() => {
+        if (!audioStarted && !settled) {
+          timeoutStopped = true;
+          timedOutNoSpeech = true;
+          stopWithHardFallback();
+        }
+      }, startupWatchdogMs);
+
+      // Clear the "starting" spinner as soon as Chrome activates the recognition service
+      recognition.onstart = () => {
+        if (!cancelRequested && params.generation === turnGeneration && !settled) {
+          params.onState?.("listening");
+        }
+      };
+
       recognition.onaudiostart = () => {
+        audioStarted = true;
+        clearStartupTimer();
+        startNoSpeechTimer();
         if (!cancelRequested && params.generation === turnGeneration) {
           params.onState?.("listening");
         }
       };
 
       recognition.onspeechstart = () => {
+        audioStarted = true;
+        clearStartupTimer();
         clearNoSpeechTimer();
         if (!cancelRequested && params.generation === turnGeneration) {
           params.onState?.("speechDetected");
@@ -341,10 +407,11 @@ export function createBrowserSpeechEngine(
       };
 
       recognition.onresult = (event: BrowserSpeechEvent) => {
+        clearStartupTimer();
         clearNoSpeechTimer();
         if (!event.results || event.results.length === 0) return;
 
-        // Rule 3: Take alternatives ONLY from the latest result; never join across events
+        // Take alternatives ONLY from the latest result; never join cumulative Android events
         const latest = event.results[event.results.length - 1];
         if (!latest || latest.length === 0) return;
 
@@ -377,27 +444,13 @@ export function createBrowserSpeechEngine(
         rawErrorCode = event?.error || "unknown";
       };
 
-      // Rule 6: Resolve or reject exactly once; ALWAYS finish on onend
       recognition.onend = () => {
         finalizeOnce();
       };
 
-      // Rule 5: Stop after 8 s with no speech, and after 12 s in any case
-      noSpeechTimer = setTimeout(() => {
-        timedOutNoSpeech = true;
-        try {
-          recognition.stop();
-        } catch {
-          // Ignore stop errors
-        }
-      }, noSpeechMs);
-
       maxTurnTimer = setTimeout(() => {
-        try {
-          recognition.stop();
-        } catch {
-          // Ignore stop errors
-        }
+        timeoutStopped = true;
+        stopWithHardFallback();
       }, maxTurnMs);
 
       try {
@@ -408,6 +461,22 @@ export function createBrowserSpeechEngine(
       }
     });
   };
+
+/**
+ * Prefers candidate containing target Indic script (Telugu or Devanagari) when maxAlternatives > 1.
+ */
+function orderAlternativesForLocale(alternatives: string[], locale: string): string[] {
+  if (alternatives.length <= 1) return alternatives;
+  const pattern = locale.startsWith("te")
+    ? /[\u0C00-\u0C7F]/
+    : locale.startsWith("hi")
+      ? /[\u0900-\u097F]/
+      : null;
+  if (!pattern) return alternatives;
+  const matching = alternatives.filter((a) => pattern.test(a));
+  const others = alternatives.filter((a) => !pattern.test(a));
+  return matching.length > 0 ? [...matching, ...others] : alternatives;
+}
 
   const listenWithRetries = async (
     Ctor: BrowserSpeechRecognitionConstructor,
@@ -437,7 +506,6 @@ export function createBrowserSpeechEngine(
       }
 
       if (outcome.kind === "ok") {
-        // Rule 10: If EVERY alternative has confidence > 0 and < 0.4, ask again (ignore 0)
         const allLowConfidence =
           outcome.confidences.length > 0 &&
           outcome.confidences.every((c) => typeof c === "number" && c > 0 && c < 0.4);
@@ -450,21 +518,27 @@ export function createBrowserSpeechEngine(
             offerRetry: true,
           });
         }
-
-        return outcome.alternatives;
+        return orderAlternativesForLocale(outcome.alternatives, locale);
       }
 
       const code = outcome.rawError;
 
-      // Rule 6: language-not-supported -> switch to en-IN and say so
-      if (code === "language-not-supported" && !retriedLangFallback && locale !== "en-IN") {
-        retriedLangFallback = true;
-        locale = "en-IN";
-        deps.onNotice?.("error.langFallback");
-        continue;
+      if (code === "language-not-supported") {
+        if (options.allowEnglishFallback && !retriedLangFallback && locale !== "en-IN") {
+          retriedLangFallback = true;
+          locale = "en-IN";
+          deps.onNotice?.("error.langFallback");
+          continue;
+        }
+        options.onState?.("error");
+        throw new SpeechInputFailure({
+          code: "language-not-supported",
+          messageKey: "ui.langNotSupported",
+          offerRetry: true,
+          showButtons: true,
+        });
       }
 
-      // Rule 6: network -> say internet is needed, retry once
       if (code === "network" && !retriedNetwork) {
         retriedNetwork = true;
         deps.onNotice?.("error.network");
@@ -541,7 +615,6 @@ export function createBrowserSpeechEngine(
     },
 
     async listen(options: ListenOptions): Promise<ListenResult> {
-      // Cancel any previous in-flight turn and wait for its onend before starting
       if (activeInstance || activeEndPromise) {
         cancelRequested = true;
         await cancelCurrentInternal();
@@ -551,7 +624,18 @@ export function createBrowserSpeechEngine(
       turnGeneration += 1;
       const myGeneration = turnGeneration;
 
-      if (!checkSecure() || !getCtor()) {
+      if (!checkSecure()) {
+        options.onState?.("error");
+        throw new SpeechInputFailure({
+          code: "insecure-context",
+          messageKey: "ui.useChrome",
+          showButtons: true,
+          openTestMode: true,
+        });
+      }
+
+      const Ctor = getCtor();
+      if (!Ctor) {
         options.onState?.("error");
         throw new SpeechInputFailure({
           code: "unsupported",
@@ -561,13 +645,9 @@ export function createBrowserSpeechEngine(
         });
       }
 
-      const Ctor = getCtor()!;
       const targetLocale = resolveSpeechInputLocale(options.lang, options.expect);
-
       const firstAlternatives = await listenWithRetries(Ctor, targetLocale, myGeneration, options);
 
-      // Rule 4: For 'digits', if parseDigits finds fewer than min(4, digitsNeeded) digits,
-      // beep and listen once more, then join both (because older people pause while reading).
       if (options.expect === "digits" && !cancelRequested && myGeneration === turnGeneration) {
         const threshold = Math.min(4, options.digitsNeeded ?? 4);
         const parsedFirst = parseDigits(firstAlternatives, options.lang);
@@ -599,8 +679,6 @@ export function createBrowserSpeechEngine(
               options.onState?.("idle");
               return { alternatives: combined, engine: "browser" };
             } catch (err) {
-              // If the user already spoke some digits on the first part and simply stopped speaking,
-              // keep the first part rather than discarding what they said!
               if (
                 err instanceof SpeechInputFailure &&
                 err.code === "no-speech" &&
@@ -622,6 +700,14 @@ export function createBrowserSpeechEngine(
       };
     },
   };
+}
+
+export interface SpeechRecognitionEngine {
+  readonly isSupported: boolean;
+  readonly isActive: boolean;
+  listen(options: ListenOptions): Promise<ListenResult>;
+  cancel(): Promise<void>;
+  checkPermission(): Promise<"granted" | "denied" | "prompt" | "unknown">;
 }
 
 export { POST_SPEECH_GUARD_MS };

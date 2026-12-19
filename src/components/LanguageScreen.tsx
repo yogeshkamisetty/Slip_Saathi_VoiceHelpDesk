@@ -96,6 +96,13 @@ export function LanguageScreen({
         ))}
       </div>
 
+      <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-dashed border-[#CBD5E1] bg-white/80 px-4 py-1.5 text-[14px] font-bold text-[#64748B]">
+        <span lang="ta">தமிழ் (Tamil)</span>
+        <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-black text-[#92400E]">
+          Coming Soon
+        </span>
+      </div>
+
       <div className="mt-10 flex w-full flex-col items-center">
         {transcript && (
           <div

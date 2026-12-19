@@ -10,10 +10,12 @@ describe("api demo SMS auth handling", () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
     globalThis.window = originalWindow;
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  it("throws ApiHttpError(401) when /api/demo/sms requires staff login", async () => {
+  it("throws ApiHttpError(401) when /api/demo/sms requires staff login in remote mode", async () => {
+    vi.stubEnv("VITE_DATA_MODE", "remote");
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: "UNAUTHORIZED", message: "Login required." }), {
         status: 401,
@@ -33,7 +35,8 @@ describe("api demo SMS auth handling", () => {
     expect(msg).toMatch(/Staff login required/i);
   });
 
-  it("does not return a fake A-001 token when server is unreachable", async () => {
+  it("does not return a fake A-001 token when remote server is unreachable", async () => {
+    vi.stubEnv("VITE_DATA_MODE", "remote");
     globalThis.window = {
       setTimeout: globalThis.setTimeout.bind(globalThis),
       clearTimeout: globalThis.clearTimeout.bind(globalThis),

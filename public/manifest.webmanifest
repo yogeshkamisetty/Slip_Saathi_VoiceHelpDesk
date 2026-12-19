@@ -1,0 +1,23 @@
+{
+  "name": "Slip Saathi — Voice Banking Help Desk",
+  "short_name": "Slip Saathi",
+  "description": "Local-first multilingual voice-guided banking slip & permission help desk (Telugu, Hindi, Indian English).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBF8F1",
+  "theme_color": "#0A3678",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

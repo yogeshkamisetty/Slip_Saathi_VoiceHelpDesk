@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BrandLogo } from "../components/BrandLogo";
 import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
+import { createTranslator } from "../i18n";
 import {
   isSensitive,
   parseAmount,
@@ -18,6 +19,7 @@ import {
   type SpeechRecognitionEngine,
 } from "../speech/input";
 import type { Lang, MicState } from "../types";
+import { PromptInspectorPanel } from "./PromptInspectorPanel";
 
 export type LabPhraseType = "digits" | "amount" | "yesno" | "purpose" | "notes";
 
@@ -333,7 +335,7 @@ const LANG_LABELS: Record<Lang, string> = {
   en: "English (en)",
 };
 
-const ALL_LANGS: readonly Lang[] = ["hi", "te", "ta", "en"];
+const ALL_LANGS: readonly Lang[] = ["hi", "te", "en"];
 const ALL_TYPES: readonly LabPhraseType[] = ["digits", "amount", "yesno", "purpose", "notes"];
 
 // Never stores audio: only text transcripts and pass/fail counts in React memory.
@@ -419,7 +421,8 @@ export function VoiceLab() {
           return;
         }
         setMicState("error");
-        setErrorMessage(`${err.code}: ${err.messageKey}`);
+        const translate = createTranslator(selectedLang);
+        setErrorMessage(`${err.code}: ${translate(err.messageKey)}`);
       } else {
         setMicState("error");
         setErrorMessage("Recognition failed");
@@ -662,6 +665,15 @@ export function VoiceLab() {
                   {interimText}
                 </p>
               )}
+              {errorMessage && (
+                <p
+                  role="alert"
+                  className="mb-4 flex items-center gap-2 rounded-[16px] border-2 border-[#B91C1C] bg-[#FEF2F2] px-5 py-3 text-[18px] font-bold text-[#B91C1C]"
+                >
+                  <Icon name="warning" size={22} className="shrink-0" />
+                  <span>{errorMessage}</span>
+                </p>
+              )}
               <MicButton
                 micState={micState}
                 statusLabel={`Mic state: ${micState}`}
@@ -812,6 +824,8 @@ export function VoiceLab() {
             </div>
           </div>
         </section>
+
+        <PromptInspectorPanel lang={selectedLang} />
       </div>
     </main>
   );

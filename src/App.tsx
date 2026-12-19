@@ -4,45 +4,57 @@ import {
   createTicket,
   getHealth,
   getStaffSession,
+  isLocalMode,
   isPreviewMode,
   listBranches,
+  listForms,
   loginStaff,
   lookupCustomer,
   postMetrics,
   readPassbook,
   retryHealth,
   subscribePreviewMode,
+  type FormDefinitionRecord,
   type OtpVerifyResponse,
+  type PermissionRequestRecord,
 } from "./api";
+import { AccountProgress } from "./components/AccountProgress";
+import { AmountDisplay } from "./components/AmountDisplay";
+import { ChoiceButtons } from "./components/ChoiceButtons";
+import { Icon } from "./components/Icon";
+import { Keypad } from "./components/Keypad";
+import { KioskUtilityBar } from "./components/KioskUtilityBar";
+import { LanguageScreen } from "./components/LanguageScreen";
+import { NotesEditor } from "./components/NotesEditor";
+import { PassbookCapture } from "./components/PassbookCapture";
+import { SafetyBanner } from "./components/SafetyBanner";
+import { SlipPrint } from "./components/SlipPrint";
+import { StartScreen } from "./components/StartScreen";
+import { StepLayout } from "./components/StepLayout";
+import { SummaryCard } from "./components/SummaryCard";
+import { TestModePanel } from "./components/TestModePanel";
+import { TokenScreen } from "./components/TokenScreen";
+import { YesNoBar } from "./components/YesNoBar";
 import {
-  AccountProgress,
-  AdminStaffPortal,
-  AmountDisplay,
-  ChoiceButtons,
-  DemoSmsDrawer,
-  DemoSwitcher,
-  Icon,
-  Keypad,
-  KioskUtilityBar,
-  LanguageScreen,
-  NewAccountForm,
-  NotesEditor,
-  OtpVerificationModal,
-  PassbookCapture,
-  PurposeScreen,
-  SafetyBanner,
-  SettingsDialog,
-  SlipPrint,
-  StaffLogin,
-  StartScreen,
-  StepLayout,
-  SummaryCard,
-  TestModePanel,
-  TokenScreen,
-  YesNoBar,
-} from "./components";
+  isSimulatedOffline,
+  setSimulatedOffline,
+  subscribeSimulatedOffline,
+} from "./data/offlineMode";
+import {
+  clearLocalDraft,
+  loadLocalDraft,
+  saveLocalDraft,
+} from "./data/localDb";
+import type { KioskDraftRecord } from "./data/types";
+import { FormsCatalog } from "./features/customer/FormsCatalog";
+import { MyRequestsPanel } from "./features/customer/MyRequestsPanel";
+import { OfflineBanner } from "./features/customer/OfflineBanner";
+import { PermissionRequestCard } from "./features/customer/PermissionRequestCard";
+import { VoiceConsentModal } from "./features/customer/VoiceConsentModal";
+import { useIdleSession } from "./hooks/useIdleSession";
 import { createTranslator } from "./i18n";
 import {
+  BRANCH_SETTINGS_STORAGE_KEY,
   buildSlipFromState,
   canFinishOpenAccount,
   createInitialState,
@@ -66,7 +78,11 @@ import {
   type ListenExpectType,
   type SpeechRecognitionEngine,
 } from "./speech/input";
-import { createVoiceOutput, type VoiceOutputController } from "./speech/output";
+import {
+  createVoiceOutput,
+  preloadLanguageAudio,
+  type VoiceOutputController,
+} from "./speech/output";
 import type {
   BankBranch,
   BranchSettings,
@@ -82,14 +98,45 @@ import {
 } from "./utils/passbookImage";
 
 export * from "./types";
-export * from "./components";
 
 const VoiceLab = lazy(() => import("./pages/VoiceLab").then((mod) => ({ default: mod.VoiceLab })));
 const DemoVideoPlayer = lazy(() =>
   import("./pages/DemoVideoPlayer").then((mod) => ({ default: mod.DemoVideoPlayer })),
 );
+const AdminStaffPortal = lazy(() =>
+  import("./components/AdminStaffPortal").then((mod) => ({ default: mod.AdminStaffPortal })),
+);
+const StaffLogin = lazy(() =>
+  import("./components/StaffLogin").then((mod) => ({ default: mod.StaffLogin })),
+);
+const DemoSwitcher = lazy(() =>
+  import("./components/DemoSwitcher").then((mod) => ({ default: mod.DemoSwitcher })),
+);
+const DemoSmsDrawer = lazy(() =>
+  import("./components/DemoSmsDrawer").then((mod) => ({ default: mod.DemoSmsDrawer })),
+);
+const VoiceDoctorDrawer = lazy(() =>
+  import("./features/customer/VoiceDoctorDrawer").then((mod) => ({
+    default: mod.VoiceDoctorDrawer,
+  })),
+);
+const NewAccountForm = lazy(() =>
+  import("./components/NewAccountForm").then((mod) => ({ default: mod.NewAccountForm })),
+);
+const OtpVerificationModal = lazy(() =>
+  import("./components/OtpVerificationModal").then((mod) => ({
+    default: mod.OtpVerificationModal,
+  })),
+);
+const SettingsDialog = lazy(() =>
+  import("./components/SettingsDialog").then((mod) => ({ default: mod.SettingsDialog })),
+);
+const BuddyDrawer = lazy(() =>
+  import("./features/customer/BuddyDrawer").then((mod) => ({ default: mod.BuddyDrawer })),
+);
 
-const BRANCH_SETTINGS_STORAGE_KEY = "slip-saathi.branch-settings";
+const VOICE_CONSENT_KEY = "slip-saathi.voice-consent";
+const A11Y_HC_KEY = "slip-saathi.a11y";
 
 function loadSavedBranchSettings(): BranchSettings {
   if (typeof window === "undefined") return DEFAULT_BRANCH_SETTINGS;
@@ -121,7 +168,7 @@ function loadSavedBranchSettings(): BranchSettings {
       };
     }
   } catch {
-    // Ignore storage errors in private browsing
+    // Ignore storage errors
   }
   return DEFAULT_BRANCH_SETTINGS;
 }
@@ -131,17 +178,22 @@ function saveBranchSettings(settings: BranchSettings): void {
   try {
     window.localStorage.setItem(BRANCH_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
-    // Ignore storage errors
+    // Ignore
   }
 }
 
-type AppViewMode = "kiosk" | "admin" | "lab" | "video" | "demo";
+export type AppViewMode = "kiosk" | "admin" | "lab" | "video" | "demo";
 
-function resolvePathView(): AppViewMode {
-  if (typeof window === "undefined") return "kiosk";
-  const pathname = window.location.pathname;
-  if (pathname === "/admin" || pathname === "/staff" || pathname === "/login") return "admin";
-  if (pathname === "/lab") return "lab";
+/**
+ * Resolves ALL SPA routes cleanly (including /video, /demo, /kiosk, /register).
+ */
+export function resolvePathView(pathname?: string): AppViewMode {
+  const path =
+    pathname ?? (typeof window !== "undefined" ? window.location.pathname : "/");
+  if (path === "/admin" || path === "/staff" || path === "/login") return "admin";
+  if (path === "/lab") return "lab";
+  if (path === "/video") return "video";
+  if (path === "/demo") return "demo";
   return "kiosk";
 }
 
@@ -183,8 +235,26 @@ function resolveListenExpect(state: MachineState): {
   }
 }
 
+type PurposeSubView = "catalog" | "lookup" | "register" | "permission" | "myRequests";
+
 export default function App() {
-  const [appView, setAppView] = useState<AppViewMode>(resolvePathView);
+  const [appView, setAppView] = useState<AppViewMode>(() => resolvePathView());
+  const [kioskLayout, setKioskLayout] = useState<boolean>(
+    () => typeof window !== "undefined" && window.location.pathname === "/kiosk",
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(
+    () => (typeof navigator !== "undefined" ? navigator.onLine : true),
+  );
+  const [highContrast, setHighContrast] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(A11Y_HC_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [simulatedOffline, setSimulatedOfflineState] = useState<boolean>(isSimulatedOffline);
+
   const [machineState, setMachineState] = useState<MachineState>(() =>
     createInitialState(loadSavedBranchSettings()),
   );
@@ -199,6 +269,18 @@ export default function App() {
   const [forceFallbackButtons, setForceFallbackButtons] = useState(false);
   const [enlargeQuestionText, setEnlargeQuestionText] = useState(false);
 
+  const [voiceConsentGranted, setVoiceConsentGranted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(VOICE_CONSENT_KEY) === "granted";
+    } catch {
+      return false;
+    }
+  });
+  const [voiceConsentOpen, setVoiceConsentOpen] = useState(false);
+  const [voiceDoctorOpen, setVoiceDoctorOpen] = useState(false);
+  const [buddyOpen, setBuddyOpen] = useState(false);
+
   const [testModeOpen, setTestModeOpen] = useState(false);
   const [usedTestMode, setUsedTestMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -208,32 +290,45 @@ export default function App() {
   const [typedAmountDraft, setTypedAmountDraft] = useState("");
   const [typedAddressDraft, setTypedAddressDraft] = useState("");
   const [printSlipData, setPrintSlipData] = useState<SlipData | null>(null);
+  const [lastTokenSlipData, setLastTokenSlipData] = useState<SlipData | null>(null);
+  const [lastPanReminder, setLastPanReminder] = useState<boolean>(false);
 
   const [previewMode, setPreviewMode] = useState<boolean>(isPreviewMode());
-  const [demoSmsMode, setDemoSmsMode] = useState<boolean>(false);
+  const [demoSmsMode, setDemoSmsMode] = useState<boolean>(isLocalMode());
   const [smsDrawerOpen, setSmsDrawerOpen] = useState<boolean>(false);
   const [smsFilterMobile, setSmsFilterMobile] = useState<string | undefined>();
 
-  // Banking & Customer Lookup / Onboarding / OTP state
+  // Banking, Two-Tier Permissions & Draft state
   const [branches, setBranches] = useState<BankBranch[]>([]);
+  const [forms, setForms] = useState<FormDefinitionRecord[]>([]);
+  const [purposeSubView, setPurposeSubView] = useState<PurposeSubView>(() =>
+    typeof window !== "undefined" && window.location.pathname === "/register"
+      ? "register"
+      : "catalog",
+  );
+  const [selectedPermissionForm, setSelectedPermissionForm] =
+    useState<FormDefinitionRecord | null>(null);
+  const activePermissionRef = useRef<PermissionRequestRecord | null>(null);
+  const [savedDraft, setSavedDraft] = useState<KioskDraftRecord | null>(() =>
+    loadLocalDraft<KioskDraftRecord>(),
+  );
+
   const [customerSession, setCustomerSession] = useState<CustomerSession | null>(null);
   const [lookupInput, setLookupInput] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | undefined>();
-  const [registerMode, setRegisterMode] = useState(false);
 
   const [otpModalOpen, setOtpModalOpen] = useState(false);
   const [txErrorBanner, setTxErrorBanner] = useState<string | undefined>();
   const pendingOtpTokenRef = useRef<string | undefined>(undefined);
   const pendingAccountIdRef = useRef<number | undefined>(undefined);
 
-  // Unified Personnel Portal (/admin & /staff) JWT session state
+  // Staff Portal session state
   const [staffSession, setStaffSession] = useState<StaffSession | null>(null);
   const [staffLoginError, setStaffLoginError] = useState<string | undefined>();
   const [staffLoginBusy, setStaffLoginBusy] = useState(false);
 
   const sessionStartMsRef = useRef<number>(Date.now());
-  const lastActivityMsRef = useRef<number>(Date.now());
   const turnIdRef = useRef<number>(0);
   const micBlockedRef = useRef<boolean>(false);
 
@@ -304,13 +399,76 @@ export default function App() {
       voiceOutputRef.current?.stop();
       setAppView(resolvePathView());
     };
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    const unsubSimOffline = subscribeSimulatedOffline(setSimulatedOfflineState);
     window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      unsubSimOffline();
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = machineState.lang;
+    // Lazy preload only the currently selected language pack (~2.4–2.9 MB)
+    preloadLanguageAudio(machineState.lang);
   }, [machineState.lang]);
+
+  const draftAccountDigits = getAccountDigits(machineState);
+
+  // Debounced draft persistence triggered strictly by meaningful slip fields
+  useEffect(() => {
+    const isDraftStep =
+      machineState.step === "account" ||
+      machineState.step === "name" ||
+      machineState.step === "amount" ||
+      machineState.step === "notes" ||
+      machineState.step === "fdTenure" ||
+      machineState.step === "address" ||
+      machineState.step === "summary";
+
+    if (machineState.step === "token") {
+      clearLocalDraft();
+      setSavedDraft(null);
+      return undefined;
+    }
+    if (!isDraftStep) return undefined;
+
+    const timer = window.setTimeout(() => {
+      const draft: KioskDraftRecord = {
+        id: "current",
+        step: machineState.step,
+        lang: machineState.lang,
+        flowType: machineState.flowType,
+        branchCode: machineState.branch.branchCode,
+        amount: machineState.amount,
+        name: machineState.name,
+        accountDigits: draftAccountDigits,
+        fdTenure: machineState.fdTenure,
+        newAddress: machineState.newAddress,
+        permissionRequestId: activePermissionRef.current?.id,
+        updatedAt: new Date().toISOString(),
+      };
+      saveLocalDraft(draft);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    draftAccountDigits,
+    machineState.amount,
+    machineState.branch.branchCode,
+    machineState.fdTenure,
+    machineState.flowType,
+    machineState.lang,
+    machineState.name,
+    machineState.newAddress,
+    machineState.step,
+  ]);
 
   useEffect(() => {
     const unsubscribe = subscribePreviewMode(setPreviewMode);
@@ -323,15 +481,17 @@ export default function App() {
         if (list.length > 0) setBranches(list);
       })
       .catch(() => {});
+    void listForms()
+      .then(setForms)
+      .catch(() => {});
     void getStaffSession().then((sess) => {
       if (sess) setStaffSession(sess);
     });
 
+    // Do NOT auto-trap users in testModeOpen on mount — only show a gentle hint if unsupported
     const engine = speechEngineRef.current;
     if (!engine || !engine.isSupported) {
       setChromeNoticeVisible(true);
-      setTestModeOpen(true);
-      setForceFallbackButtons(true);
     } else {
       void engine.checkPermission().then((permState) => {
         if (permState === "denied") {
@@ -376,15 +536,12 @@ export default function App() {
     async (myTurnId: number, playCueBeep: boolean) => {
       const engine = speechEngineRef.current;
       const output = voiceOutputRef.current;
-      if (!engine || !output || !engine.isSupported || micBlockedRef.current) {
-        return;
-      }
+      if (!engine || !output) return;
 
       const snapshot = stateRef.current;
       const { expect, digitsNeeded } = resolveListenExpect(snapshot);
       if (!expect) return;
 
-      // Wait until audio finishes + 250 ms post-speech guard
       await output.waitForQuiet(POST_SPEECH_GUARD_MS);
       if (myTurnId !== turnIdRef.current) return;
 
@@ -401,7 +558,7 @@ export default function App() {
           digitsNeeded,
           onInterim: (interim) => {
             if (myTurnId === turnIdRef.current) {
-              lastActivityMsRef.current = Date.now();
+              resetIdleRef.current();
               setLiveTranscript(interim);
             }
           },
@@ -425,7 +582,6 @@ export default function App() {
           setVoiceErrorKey(err.messageKey);
           if (err.openTestMode) {
             setChromeNoticeVisible(true);
-            setTestModeOpen(true);
           }
           if (err.showButtons) {
             setForceFallbackButtons(true);
@@ -477,6 +633,7 @@ export default function App() {
               : `${Date.now()}-${Math.random()}`;
           const otpTok = pendingOtpTokenRef.current;
           const accId = pendingAccountIdRef.current ?? customerSession?.accountId;
+          const permId = activePermissionRef.current?.id;
           pendingOtpTokenRef.current = undefined;
 
           await submitTicketAndPrint({
@@ -487,6 +644,7 @@ export default function App() {
                     ...ticketEffect.payload,
                     accountId: accId,
                     otpVerificationToken: otpTok,
+                    permissionRequestId: permId,
                     fdTenure: printEffect.slip.fdTenure,
                     newAddress: printEffect.slip.newAddress,
                   }
@@ -495,19 +653,16 @@ export default function App() {
             idempotencyKey: idemKey,
             onPrint: (finalSlip) => {
               setTxErrorBanner(undefined);
+              setLastPanReminder(finalSlip.type === "deposit" && finalSlip.amount >= 50000);
+              setLastTokenSlipData(finalSlip);
               setPrintSlipData(finalSlip);
-              window.setTimeout(() => {
-                try {
-                  window.print();
-                } catch {
-                  // Ignore sandbox print dialog restrictions
-                }
-                window.setTimeout(() => setPrintSlipData(null), 30000);
-                dispatchRef.current({
-                  type: "PRINT_COMPLETED",
-                  token: finalSlip.token,
-                });
-              }, 120);
+              clearLocalDraft();
+              setSavedDraft(null);
+              activePermissionRef.current = null;
+              dispatchRef.current({
+                type: "PRINT_COMPLETED",
+                token: finalSlip.token,
+              });
             },
             onError: (message) => {
               setPrintSlipData(null);
@@ -525,12 +680,11 @@ export default function App() {
             const res = await createTicket(ticketEffect.payload);
             dispatchRef.current({ type: "TICKET_CREATED", token: res.token });
           } catch {
-            // Leave token empty if server fails
+            // Leave token empty if ticket submission fails
           }
         })();
       }
 
-      // V2 Turn-taking: speak question -> audio ends -> 250 ms -> short beep -> listen
       if (speakEffects.length > 0) {
         void (async () => {
           await speechEngineRef.current?.cancel();
@@ -542,7 +696,7 @@ export default function App() {
           }
           if (myTurnId !== turnIdRef.current) return;
           const { expect } = resolveListenExpect(stateRef.current);
-          if (expect && !testModeOpen) {
+          if (expect && !testModeOpen && voiceConsentGranted && !micBlockedRef.current) {
             await runListenTurn(myTurnId, true);
           } else {
             setMicState("idle");
@@ -552,8 +706,10 @@ export default function App() {
         setMicState((prev) => (prev === "processing" ? "idle" : prev));
       }
     },
-    [runListenTurn, testModeOpen, usedTestMode],
+    [customerSession?.accountId, runListenTurn, testModeOpen, usedTestMode, voiceConsentGranted],
   );
+
+  const resetIdleRef = useRef<() => void>(() => {});
 
   const dispatch = useCallback(
     (event: MachineEvent) => {
@@ -561,8 +717,15 @@ export default function App() {
       const myTurnId = turnIdRef.current;
 
       if (event.type !== "IDLE_TICK" && event.type !== "IDLE_WARN" && event.type !== "IDLE_CLEAR") {
-        lastActivityMsRef.current = Date.now();
+        resetIdleRef.current();
         voiceOutputRef.current?.unlock();
+      }
+
+      if (event.type === "IDLE_CLEAR") {
+        clearLocalDraft();
+        setSavedDraft(null);
+        setLastTokenSlipData(null);
+        activePermissionRef.current = null;
       }
 
       if (event.type === "START" || event.type === "RESTART") {
@@ -576,10 +739,13 @@ export default function App() {
         setTypedAddressDraft("");
         setVoiceErrorKey(undefined);
         setPrintSlipData(null);
+        setLastTokenSlipData(null);
         setCustomerSession(null);
         setLookupInput("");
         setLookupError(undefined);
-        setRegisterMode(false);
+        setPurposeSubView("catalog");
+        setSelectedPermissionForm(null);
+        activePermissionRef.current = null;
         setOtpModalOpen(false);
         setTxErrorBanner(undefined);
         pendingOtpTokenRef.current = undefined;
@@ -601,45 +767,31 @@ export default function App() {
 
   dispatchRef.current = dispatch;
 
-  // Reset viewport scroll when advancing kiosk steps so sticky headers never clip new step prompts
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "auto" });
     }
-  }, [appView, machineState.step, registerMode]);
+  }, [appView, machineState.step, purposeSubView]);
 
-  // 45s idle warn & 60s idle clear — paused while the app is speaking!
-  useEffect(() => {
-    if (appView !== "kiosk") return undefined;
-
-    const resetIdle = () => {
-      lastActivityMsRef.current = Date.now();
-      voiceOutputRef.current?.unlock();
-    };
-    window.addEventListener("pointerdown", resetIdle);
-    window.addEventListener("keydown", resetIdle);
-
-    const timer = window.setInterval(() => {
-      if (stateRef.current.step === "start" || voiceOutputRef.current?.isPlaying) {
-        lastActivityMsRef.current = Date.now();
-        return;
-      }
-      const elapsedSeconds = Math.floor((Date.now() - lastActivityMsRef.current) / 1000);
-      if (elapsedSeconds >= 45) {
+  // 45s idle warn & 60s idle clear via reusable hook (pauses when tab hidden / speaking)
+  const { remainingSeconds: idleRemainingSeconds, resetActivity: resetIdleActivity } =
+    useIdleSession({
+      enabled: appView === "kiosk",
+      isPaused: () => stateRef.current.step === "start" || Boolean(voiceOutputRef.current?.isPlaying),
+      warnAfterSeconds: 45,
+      clearAfterSeconds: 60,
+      onActivity: () => {
+        voiceOutputRef.current?.unlock();
+      },
+      onTick: (elapsedSeconds) => {
         dispatch({ type: "IDLE_TICK", elapsedSeconds });
-      }
-    }, 1000);
+      },
+    });
+  resetIdleRef.current = resetIdleActivity;
 
-    return () => {
-      window.removeEventListener("pointerdown", resetIdle);
-      window.removeEventListener("keydown", resetIdle);
-      window.clearInterval(timer);
-    };
-  }, [appView, dispatch]);
-
-  // Tapping the mic while the app is speaking stops the voice and starts listening
+  // Clean barge-in with explicit consent check & dynamic support re-check
   const handleMicPress = useCallback(() => {
-    lastActivityMsRef.current = Date.now();
+    resetIdleRef.current();
     const output = voiceOutputRef.current;
     const engine = speechEngineRef.current;
     output?.unlock();
@@ -660,25 +812,31 @@ export default function App() {
 
     if (!engine.isSupported) {
       setChromeNoticeVisible(true);
-      setTestModeOpen(true);
       setForceFallbackButtons(true);
       setMicState("error");
       setVoiceErrorKey("ui.useChrome");
       return;
     }
 
+    if (!voiceConsentGranted) {
+      setVoiceConsentOpen(true);
+      return;
+    }
+
+    setTestModeOpen(false);
     setVoiceErrorKey(undefined);
+    setShowMicAllowGuide(false);
     micBlockedRef.current = false;
     void runListenTurn(myTurnId, true);
-  }, [runListenTurn]);
+  }, [runListenTurn, voiceConsentGranted]);
 
   const runPassbookScan = useCallback(
-    async (getJpegBase64: () => Promise<string>) => {
+    async (getJpegBase64: () => Promise<string>, isSample: boolean) => {
       dispatch({ type: "PASSBOOK_BUSY" });
       try {
         const imageBase64 = await getJpegBase64();
-        const scanned = await readPassbook(imageBase64, "image/jpeg");
-        if (!isPreviewMode() && scanned.accountNumber) {
+        const scanned = await readPassbook(imageBase64, "image/jpeg", { isSample });
+        if (scanned.accountNumber) {
           try {
             const matched = await lookupCustomer(scanned.accountNumber);
             setCustomerSession(matched);
@@ -707,12 +865,12 @@ export default function App() {
     [dispatch],
   );
 
-  // Unlinked engineering /lab page
+  // Route: /lab
   if (appView === "lab") {
     return (
       <Suspense
         fallback={
-          <main className="flex min-h-screen items-center justify-center bg-[#FFFBF5] text-[24px] font-bold text-[#0B3D91]">
+          <main className="flex min-h-screen items-center justify-center bg-[#FBF8F1] text-[22px] font-bold text-[#0A3678]">
             Loading Voice Lab…
           </main>
         }
@@ -722,12 +880,12 @@ export default function App() {
     );
   }
 
-  // Unlinked 16:9 product demo video player (/video)
+  // Route: /video
   if (appView === "video") {
     return (
       <Suspense
         fallback={
-          <main className="flex min-h-screen items-center justify-center bg-[#111827] text-[24px] font-bold text-white">
+          <main className="flex min-h-screen items-center justify-center bg-[#111827] text-[22px] font-bold text-white">
             Loading demo player…
           </main>
         }
@@ -737,6 +895,7 @@ export default function App() {
     );
   }
 
+  // Route: /demo
   if (appView === "demo") {
     return (
       <>
@@ -744,68 +903,87 @@ export default function App() {
           <button
             type="button"
             onClick={() => navigateView("kiosk")}
-            className="kiosk-focus min-h-16 rounded-[20px] border-2 border-[#0B3D91] bg-white px-5 py-3 text-[20px] font-bold text-[#0B3D91] shadow-md"
+            className="kiosk-focus min-h-12 rounded-[16px] border-2 border-[#0A3678] bg-white px-4 py-2 text-[16px] font-bold text-[#0A3678] shadow-md"
           >
-            ← Live Kiosk
+            ← Slip Saathi App
           </button>
         </div>
-        <DemoSwitcher />
+        <Suspense
+          fallback={
+            <main className="flex min-h-screen items-center justify-center bg-[#FBF8F1] text-[20px] font-bold text-[#0A3678]">
+              Loading Demo Switcher…
+            </main>
+          }
+        >
+          <DemoSwitcher />
+        </Suspense>
       </>
     );
   }
 
+  // Route: /admin, /staff, /login
   if (appView === "admin") {
     return (
       <div className="relative min-h-screen bg-[#FBF8F1]">
-        {!staffSession ? (
-          <>
-            <div className="fixed top-4 left-4 z-50 print:hidden">
-              <button
-                type="button"
-                onClick={() => navigateView("kiosk")}
-                className="kiosk-focus min-h-14 rounded-[18px] border-2 border-[#0A3678] bg-white px-5 py-2.5 text-[18px] font-bold text-[#0A3678] shadow-md transition-colors hover:bg-[#EFF6FF]"
-              >
-                ← {t("kioskDeskBtn")}
-              </button>
-            </div>
-            <StaffLogin
-              error={staffLoginError}
-              busy={staffLoginBusy}
-              onSubmit={(username, password) => {
-                setStaffLoginBusy(true);
-                setStaffLoginError(undefined);
-                void loginStaff(username, password)
-                  .then((session) => {
-                    setStaffSession(session);
-                  })
-                  .catch((err) => {
-                    if (err instanceof ApiHttpError) {
-                      setStaffLoginError(err.serverMessage || err.code);
-                    } else {
-                      setStaffLoginError("Unable to reach Java banking server.");
-                    }
-                  })
-                  .finally(() => setStaffLoginBusy(false));
+        <Suspense
+          fallback={
+            <main className="flex min-h-screen items-center justify-center bg-[#FBF8F1] text-[20px] font-bold text-[#0A3678]">
+              Loading Staff Portal…
+            </main>
+          }
+        >
+          {!staffSession ? (
+            <>
+              <div className="fixed top-4 left-4 z-50 print:hidden">
+                <button
+                  type="button"
+                  onClick={() => navigateView("kiosk")}
+                  className="kiosk-focus min-h-12 rounded-[16px] border-2 border-[#0A3678] bg-white px-4 py-2 text-[16px] font-bold text-[#0A3678] shadow-md hover:bg-[#EFF6FF]"
+                >
+                  ← {t("kioskDeskBtn")}
+                </button>
+              </div>
+              <StaffLogin
+                error={staffLoginError}
+                busy={staffLoginBusy}
+                onSubmit={(username, password) => {
+                  setStaffLoginBusy(true);
+                  setStaffLoginError(undefined);
+                  void loginStaff(username, password)
+                    .then((session) => setStaffSession(session))
+                    .catch((err) => {
+                      if (err instanceof ApiHttpError) {
+                        setStaffLoginError(err.serverMessage || err.code);
+                      } else {
+                        setStaffLoginError("Unable to sign in.");
+                      }
+                    })
+                    .finally(() => setStaffLoginBusy(false));
+                }}
+              />
+            </>
+          ) : (
+            <AdminStaffPortal
+              session={staffSession}
+              demoSmsMode={demoSmsMode}
+              onLogout={() => setStaffSession(null)}
+              onBackToKiosk={() => navigateView("kiosk")}
+              onOpenSmsInbox={() => {
+                setSmsFilterMobile(undefined);
+                setSmsDrawerOpen(true);
               }}
             />
-          </>
-        ) : (
-          <AdminStaffPortal
-            session={staffSession}
-            demoSmsMode={demoSmsMode}
-            onLogout={() => setStaffSession(null)}
-            onBackToKiosk={() => navigateView("kiosk")}
-            onOpenSmsInbox={() => {
-              setSmsFilterMobile(undefined);
-              setSmsDrawerOpen(true);
-            }}
-          />
+          )}
+        </Suspense>
+        {smsDrawerOpen && (
+          <Suspense fallback={null}>
+            <DemoSmsDrawer
+              open={smsDrawerOpen}
+              initialMobile={smsFilterMobile}
+              onClose={() => setSmsDrawerOpen(false)}
+            />
+          </Suspense>
         )}
-        <DemoSmsDrawer
-          open={smsDrawerOpen}
-          initialMobile={smsFilterMobile}
-          onClose={() => setSmsDrawerOpen(false)}
-        />
       </div>
     );
   }
@@ -841,6 +1019,60 @@ export default function App() {
   const accountDigits = getAccountDigits(machineState);
   const notesTotal = sumNotesValue(machineState.notes);
 
+  const handleSelectDirectForm = (form: FormDefinitionRecord) => {
+    if (form.code === "cheque_deposit") {
+      activePermissionRef.current = null;
+      dispatch({ type: "CHOOSE_PURPOSE", choice: "deposit" });
+      return;
+    }
+    if (form.code === "help") {
+      dispatch({ type: "CHOOSE_PURPOSE", choice: "other" });
+      return;
+    }
+    if (customerSession && customerSession.status !== "ACTIVE") {
+      setLookupError(t("ui.pendingKycBlock"));
+      setPurposeSubView("lookup");
+      return;
+    }
+    activePermissionRef.current = null;
+    dispatch({
+      type: "CHOOSE_PURPOSE",
+      choice: (form.flowType ?? "deposit") as "deposit" | "withdraw" | "fd" | "address" | "other",
+    });
+  };
+
+  const handleRequestApprovalForm = (form: FormDefinitionRecord) => {
+    if (form.code === "new_account") {
+      setPurposeSubView("register");
+      return;
+    }
+    setSelectedPermissionForm(form);
+    setPurposeSubView("permission");
+  };
+
+  const handleUnlockAndFill = (req: PermissionRequestRecord) => {
+    activePermissionRef.current = req;
+    if (req.formCode === "withdraw_high") {
+      dispatch({ type: "CHOOSE_PURPOSE", choice: "withdraw" });
+      if (req.requestedAmount) {
+        dispatch({ type: "SET_AMOUNT", amount: req.requestedAmount });
+      }
+      return;
+    }
+    if (req.formCode === "fd") {
+      dispatch({ type: "CHOOSE_PURPOSE", choice: "fd" });
+      if (req.requestedAmount) {
+        dispatch({ type: "SET_AMOUNT", amount: req.requestedAmount });
+      }
+      return;
+    }
+    if (req.formCode === "address") {
+      dispatch({ type: "CHOOSE_PURPOSE", choice: "address" });
+      return;
+    }
+    dispatch({ type: "CHOOSE_PURPOSE", choice: "other" });
+  };
+
   let activeScreen: ReactNode;
 
   switch (machineState.step) {
@@ -863,7 +1095,10 @@ export default function App() {
           micState={micState}
           transcript={displayedTranscript}
           onMic={handleMicPress}
-          onSelect={(lang) => dispatch({ type: "SELECT_LANGUAGE", lang })}
+          onSelect={(lang) => {
+            preloadLanguageAudio(lang);
+            dispatch({ type: "SELECT_LANGUAGE", lang });
+          }}
         />
       );
       break;
@@ -871,83 +1106,166 @@ export default function App() {
     case "purpose":
       activeScreen = (
         <StepLayout {...stepLayoutCommon} step={1} icon="purpose" question={currentQuestion}>
-          {registerMode ? (
-            <NewAccountForm
-              branches={branches}
-              defaultBranchCode={machineState.branch.branchCode}
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2">
+            {(
+              [
+                ["catalog", "Forms & Services"],
+                ["lookup", customerSession ? "Account Linked ✓" : "Quick Lookup"],
+                ["myRequests", "My Requests & Slips"],
+                ["register", "Open New Account"],
+              ] as [PurposeSubView, string][]
+            ).map(([viewKey, label]) => (
+              <button
+                key={viewKey}
+                type="button"
+                onClick={() => setPurposeSubView(viewKey)}
+                className={`kiosk-focus min-h-11 rounded-full border-2 px-4 py-1.5 text-[14px] font-bold transition-colors ${
+                  purposeSubView === viewKey
+                    ? "border-[#0A3678] bg-[#0A3678] text-white"
+                    : "border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#EBF2FD]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {purposeSubView === "register" && (
+            <Suspense
+              fallback={
+                <div className="kiosk-card mx-auto max-w-2xl p-6 text-center font-bold text-[#0A3678]">
+                  Loading registration form…
+                </div>
+              }
+            >
+              <NewAccountForm
+                branches={branches}
+                defaultBranchCode={machineState.branch.branchCode}
+                lang={machineState.lang}
+                demoSmsMode={demoSmsMode}
+                onCancel={() => setPurposeSubView("catalog")}
+                onOpenSmsInbox={(mob) => {
+                  setSmsFilterMobile(mob);
+                  setSmsDrawerOpen(true);
+                }}
+              />
+            </Suspense>
+          )}
+
+          {purposeSubView === "permission" && selectedPermissionForm && (
+            <PermissionRequestCard
+              form={selectedPermissionForm}
+              branchCode={machineState.branch.branchCode}
               lang={machineState.lang}
-              demoSmsMode={demoSmsMode}
-              onCancel={() => setRegisterMode(false)}
-              onOpenSmsInbox={(mob) => {
-                setSmsFilterMobile(mob);
-                setSmsDrawerOpen(true);
-              }}
-            />
-          ) : (
-            <PurposeScreen
-              t={t}
-              branches={branches}
-              selectedBranch={machineState.branch}
               customerSession={customerSession}
-              lookupInput={lookupInput}
-              lookupBusy={lookupBusy}
-              lookupError={lookupError}
-              onLookupInputChange={setLookupInput}
-              onLookupSubmit={() => {
-                setLookupError(undefined);
-                setLookupBusy(true);
-                void lookupCustomer(lookupInput.trim())
-                  .then((found) => {
-                    setCustomerSession(found);
-                    pendingAccountIdRef.current = found.accountId;
-                    const targetBranch = branches.find((b) => b.code === found.bankCode);
-                    dispatch({
-                      type: "SET_LOOKUP_ACCOUNT",
-                      maskedAccountLabel: found.maskedAccount,
-                      name: found.maskedName,
-                      branch: targetBranch
-                        ? {
-                            bankName: targetBranch.name,
-                            branchName: targetBranch.branchName,
-                            branchCode: targetBranch.code,
-                            accountLength: targetBranch.accountLength,
-                          }
-                        : machineState.branch,
-                    });
-                    if (found.status === "ACTIVE") {
-                      void voiceOutputRef.current?.speak(machineState.lang, "purpose.ask");
-                    }
-                  })
-                  .catch((err) => {
-                    setLookupError(
-                      err instanceof ApiHttpError ? err.serverMessage || err.code : "Account not found.",
-                    );
-                  })
-                  .finally(() => setLookupBusy(false));
-              }}
-              onSwitchCustomer={() => {
-                setCustomerSession(null);
-                pendingAccountIdRef.current = undefined;
-                setLookupInput("");
-              }}
-              onSelectBranch={(found) => {
-                const updated: BranchSettings = {
-                  bankName: found.name,
-                  branchName: found.branchName,
-                  branchCode: found.code,
-                  accountLength: found.accountLength,
-                };
-                saveBranchSettings(updated);
-                dispatch({ type: "UPDATE_SETTINGS", settings: updated });
-              }}
-              onStartOpenAccount={() => setRegisterMode(true)}
-              onChoosePurpose={(choice) => {
-                if (customerSession && customerSession.status !== "ACTIVE" && choice !== "other") {
-                  setLookupError(t("ui.pendingKycBlock"));
-                  return;
-                }
-                dispatch({ type: "CHOOSE_PURPOSE", choice });
-              }}
+              onSubmitted={() => {}}
+              onCancel={() => setPurposeSubView("catalog")}
+              onOpenMyRequests={() => setPurposeSubView("myRequests")}
+            />
+          )}
+
+          {purposeSubView === "myRequests" && (
+            <MyRequestsPanel
+              onUnlockAndFill={handleUnlockAndFill}
+              onBack={() => setPurposeSubView("catalog")}
+            />
+          )}
+
+          {purposeSubView === "lookup" && (
+            <div className="kiosk-card mx-auto max-w-2xl space-y-4 p-5">
+              <div>
+                <h2 className="text-[20px] font-black text-[#0A3678]">{t("ui.lookupHeading")}</h2>
+                <p className="mt-1 text-[14px] font-medium text-[#475569]">{t("ui.lookupHint")}</p>
+              </div>
+              {customerSession ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-2 border-[#15803D] bg-[#F0FDF4] p-4">
+                  <div>
+                    <p className="font-black text-[#15803D]">
+                      {customerSession.maskedName} • {customerSession.maskedAccount}
+                    </p>
+                    <p className="text-[13px] font-semibold text-[#334155]">
+                      {customerSession.branchName} • {customerSession.status}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomerSession(null);
+                      pendingAccountIdRef.current = undefined;
+                      setLookupInput("");
+                    }}
+                    className="rounded-[10px] border border-[#334155] bg-white px-3 py-1.5 text-[14px] font-bold"
+                  >
+                    {t("ui.switchCustomer")}
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setLookupError(undefined);
+                    setLookupBusy(true);
+                    void lookupCustomer(lookupInput.trim())
+                      .then((found) => {
+                        setCustomerSession(found);
+                        pendingAccountIdRef.current = found.accountId;
+                        const targetBranch = branches.find((b) => b.code === found.bankCode);
+                        dispatch({
+                          type: "SET_LOOKUP_ACCOUNT",
+                          maskedAccountLabel: found.maskedAccount,
+                          name: found.maskedName,
+                          branch: targetBranch
+                            ? {
+                                bankName: targetBranch.name,
+                                branchName: targetBranch.branchName,
+                                branchCode: targetBranch.code,
+                                accountLength: targetBranch.accountLength,
+                              }
+                            : machineState.branch,
+                        });
+                        setPurposeSubView("catalog");
+                      })
+                      .catch((err) => {
+                        setLookupError(
+                          err instanceof ApiHttpError
+                            ? err.serverMessage || err.code
+                            : "Account not found.",
+                        );
+                      })
+                      .finally(() => setLookupBusy(false));
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <input
+                    type="text"
+                    value={lookupInput}
+                    onChange={(e) => setLookupInput(e.target.value)}
+                    placeholder="Try 9848011223 or 123456784521"
+                    className="kiosk-focus min-h-12 flex-1 rounded-[12px] border-2 border-[#0A3678] px-3 text-[16px] font-bold tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    disabled={lookupBusy || lookupInput.trim().length < 10}
+                    className="min-h-12 rounded-[12px] bg-[#0A3678] px-5 font-bold text-white disabled:opacity-50"
+                  >
+                    {lookupBusy ? t("ui.checking") : t("ui.fetchDetails")}
+                  </button>
+                </form>
+              )}
+              {lookupError && (
+                <p role="alert" className="text-[14px] font-bold text-[#B91C1C]">
+                  {lookupError}
+                </p>
+              )}
+            </div>
+          )}
+
+          {purposeSubView === "catalog" && (
+            <FormsCatalog
+              forms={forms}
+              lang={machineState.lang}
+              onSelectDirect={handleSelectDirectForm}
+              onRequestApproval={handleRequestApprovalForm}
             />
           )}
         </StepLayout>
@@ -957,18 +1275,16 @@ export default function App() {
     case "helpProblem":
       activeScreen = (
         <StepLayout {...stepLayoutCommon} step={2} icon="help" question={currentQuestion}>
-          {showFallbackControls && (
-            <div className="mx-auto max-w-2xl space-y-4">
-              <ChoiceButtons
-                options={[
-                  { id: "Passbook update", label: t("showPassbook"), icon: "other" },
-                  { id: "Pension inquiry", label: "Pension", icon: "other" },
-                  { id: "Counter assistance", label: t("callStaff"), icon: "other" },
-                ]}
-                onChoose={(problemText) => handleSpeechInput(problemText)}
-              />
-            </div>
-          )}
+          <div className="mx-auto max-w-2xl space-y-4">
+            <ChoiceButtons
+              options={[
+                { id: "Passbook update", label: t("showPassbook"), icon: "other" },
+                { id: "Pension inquiry", label: "Pension Check", icon: "other" },
+                { id: "Counter assistance", label: t("callStaff"), icon: "other" },
+              ]}
+              onChoose={(problemText) => handleSpeechInput(problemText)}
+            />
+          </div>
         </StepLayout>
       );
       break;
@@ -976,7 +1292,7 @@ export default function App() {
     case "helpConfirm":
       activeScreen = (
         <StepLayout {...stepLayoutCommon} step={3} icon="help" question={currentQuestion}>
-          <div className="mx-auto mb-6 max-w-2xl rounded-[20px] border-2 border-[#E5E7EB] bg-white p-6 text-center text-[26px] font-bold text-[#0B3D91]">
+          <div className="mx-auto mb-6 max-w-2xl rounded-[20px] border-2 border-[#E5E7EB] bg-white p-6 text-center text-[24px] font-bold text-[#0A3678]">
             {machineState.helpMessage}
           </div>
           <YesNoBar
@@ -1000,22 +1316,22 @@ export default function App() {
             masked={false}
           />
 
-          <div className="mx-auto mt-8 flex max-w-3xl flex-wrap justify-center gap-4">
+          <div className="mx-auto mt-6 flex max-w-3xl flex-wrap justify-center gap-3">
             <button
               type="button"
               onClick={handleMicPress}
-              className="kiosk-focus-on-primary flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-[#0B3D91] px-6 py-4 text-[20px] font-bold text-white hover:bg-[#082f70]"
+              className="kiosk-focus-on-primary flex min-h-14 items-center gap-2 rounded-[16px] border-2 border-[#0A3678] bg-[#0A3678] px-5 py-3 text-[18px] font-bold text-white"
             >
-              <Icon name="mic" size={28} />
+              <Icon name="mic" size={24} />
               <span>{t("sayNumber")}</span>
             </button>
 
             <button
               type="button"
               onClick={() => dispatch({ type: "OPEN_PASSBOOK" })}
-              className="kiosk-focus flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-4 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+              className="kiosk-focus flex min-h-14 items-center gap-2 rounded-[16px] border-2 border-[#0A3678] bg-white px-5 py-3 text-[18px] font-bold text-[#0A3678]"
             >
-              <Icon name="passbook" size={28} />
+              <Icon name="passbook" size={24} />
               <span>{t("showPassbook")}</span>
             </button>
 
@@ -1023,9 +1339,9 @@ export default function App() {
               type="button"
               aria-expanded={keypadVisible}
               onClick={() => setShowKeypadManual((prev) => !prev)}
-              className="kiosk-focus flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-4 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+              className="kiosk-focus flex min-h-14 items-center gap-2 rounded-[16px] border-2 border-[#0A3678] bg-white px-5 py-3 text-[18px] font-bold text-[#0A3678]"
             >
-              <Icon name="keypad" size={28} />
+              <Icon name="keypad" size={24} />
               <span>{keypadVisible ? t("hideNumberPad") : t("useNumberPad")}</span>
             </button>
 
@@ -1033,16 +1349,16 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => dispatch({ type: "ACCOUNT_DONE" })}
-                className="kiosk-focus-on-primary flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#15803D] bg-[#15803D] px-6 py-4 text-[20px] font-bold text-white hover:bg-[#166534]"
+                className="kiosk-focus-on-primary flex min-h-14 items-center gap-2 rounded-[16px] bg-[#15803D] px-5 py-3 text-[18px] font-bold text-white"
               >
-                <Icon name="check" size={28} />
+                <Icon name="check" size={24} />
                 <span>{t("finishAccount")}</span>
               </button>
             )}
           </div>
 
           {keypadVisible && (
-            <div className="mt-6">
+            <div className="mt-5">
               <Keypad
                 deleteLabel={t("clearDigit")}
                 doneLabel={t("doneKeypad")}
@@ -1065,10 +1381,10 @@ export default function App() {
             busy={machineState.passbookBusy}
             errorText={machineState.passbookErrorKey ? t(machineState.passbookErrorKey) : undefined}
             onCapture={(blob) => {
-              void runPassbookScan(() => resizePassbookBlobToJpegBase64(blob));
+              void runPassbookScan(() => resizePassbookBlobToJpegBase64(blob), false);
             }}
             onUseSample={() => {
-              void runPassbookScan(() => renderSamplePassbookToJpegBase64());
+              void runPassbookScan(() => renderSamplePassbookToJpegBase64(), true);
             }}
             onCancel={() => dispatch({ type: "CANCEL_PASSBOOK" })}
           />
@@ -1080,11 +1396,11 @@ export default function App() {
       activeScreen = (
         <StepLayout {...stepLayoutCommon} step={2} icon="passbook" question={currentQuestion}>
           {machineState.pendingPassbook && (
-            <div className="mx-auto mb-8 max-w-3xl space-y-3 rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-7 text-center">
-              <p className="break-words text-[36px] font-black uppercase leading-tight text-[#0B3D91] md:text-[48px]">
+            <div className="mx-auto mb-6 max-w-3xl space-y-2 rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-6 text-center">
+              <p className="break-words text-[34px] font-black uppercase leading-tight text-[#0A3678] md:text-[44px]">
                 {machineState.pendingPassbook.name}
               </p>
-              <p className="text-[28px] font-bold tracking-wider text-[#111827]">
+              <p className="text-[26px] font-bold tracking-wider text-[#111827]">
                 {maskAccountNumber(machineState.pendingPassbook.accountNumber)}
               </p>
             </div>
@@ -1104,12 +1420,12 @@ export default function App() {
         <StepLayout {...stepLayoutCommon} step={3} icon="name" question={currentQuestion}>
           {machineState.pendingName ? (
             <>
-              <div className="mx-auto max-w-3xl rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-8 text-center">
-                <p className="break-words text-[44px] font-black uppercase leading-tight tracking-wide text-[#0B3D91] md:text-[64px]">
+              <div className="mx-auto max-w-3xl rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-7 text-center">
+                <p className="break-words text-[40px] font-black uppercase leading-tight text-[#0A3678] md:text-[58px]">
                   {machineState.pendingName}
                 </p>
               </div>
-              <div className="mt-8">
+              <div className="mt-6">
                 <YesNoBar
                   yesLabel={t("yes")}
                   noLabel={t("no")}
@@ -1119,34 +1435,32 @@ export default function App() {
               </div>
             </>
           ) : (
-            showFallbackControls && (
-              <form
-                className="mx-auto flex max-w-xl flex-col gap-4 rounded-[20px] border-2 border-[#E5E7EB] bg-white p-6"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (typedNameDraft.trim()) {
-                    handleSpeechInput(typedNameDraft.trim());
-                    setTypedNameDraft("");
-                  }
-                }}
+            <form
+              className="mx-auto flex max-w-xl flex-col gap-3 rounded-[20px] border-2 border-[#E5E7EB] bg-white p-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (typedNameDraft.trim()) {
+                  handleSpeechInput(typedNameDraft.trim());
+                  setTypedNameDraft("");
+                }
+              }}
+            >
+              <label className="text-[17px] font-bold">
+                {t("typeNameFallback")}
+                <input
+                  type="text"
+                  value={typedNameDraft}
+                  onChange={(e) => setTypedNameDraft(e.target.value)}
+                  className="kiosk-focus mt-2 min-h-14 w-full rounded-[16px] border-2 border-[#0A3678] px-4 text-[20px] font-bold uppercase"
+                />
+              </label>
+              <button
+                type="submit"
+                className="kiosk-focus-on-primary min-h-14 rounded-[16px] bg-[#0A3678] px-6 py-2.5 text-[18px] font-bold text-white"
               >
-                <label className="text-[20px] font-bold">
-                  {t("typeNameFallback")}
-                  <input
-                    type="text"
-                    value={typedNameDraft}
-                    onChange={(e) => setTypedNameDraft(e.target.value)}
-                    className="kiosk-focus mt-2 min-h-16 w-full rounded-[20px] border-2 border-[#0B3D91] px-4 text-[24px] font-bold uppercase"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="kiosk-focus-on-primary min-h-16 rounded-[20px] bg-[#0B3D91] px-6 py-3 text-[20px] font-bold text-white"
-                >
-                  {t("confirmTypedName")}
-                </button>
-              </form>
-            )
+                {t("confirmTypedName")}
+              </button>
+            </form>
           )}
         </StepLayout>
       );
@@ -1158,7 +1472,7 @@ export default function App() {
           {machineState.pendingAmount !== null ? (
             <>
               <AmountDisplay amount={machineState.pendingAmount} words={machineState.amountWords} />
-              <div className="mt-8">
+              <div className="mt-6">
                 <YesNoBar
                   yesLabel={t("yes")}
                   noLabel={t("no")}
@@ -1168,26 +1482,24 @@ export default function App() {
               </div>
             </>
           ) : (
-            showFallbackControls && (
-              <div className="mx-auto max-w-md space-y-4">
-                <AmountDisplay amount={Number(typedAmountDraft || "0")} />
-                <Keypad
-                  deleteLabel={t("clearDigit")}
-                  doneLabel={t("useAmountButton")}
-                  onDigit={(d) =>
-                    setTypedAmountDraft((prev) => (prev.length < 8 ? `${prev}${d}` : prev))
+            <div className="mx-auto max-w-md space-y-4">
+              <AmountDisplay amount={Number(typedAmountDraft || "0")} />
+              <Keypad
+                deleteLabel={t("clearDigit")}
+                doneLabel={t("useAmountButton")}
+                onDigit={(d) =>
+                  setTypedAmountDraft((prev) => (prev.length < 8 ? `${prev}${d}` : prev))
+                }
+                onDelete={() => setTypedAmountDraft((prev) => prev.slice(0, -1))}
+                onDone={() => {
+                  const val = Number(typedAmountDraft);
+                  if (val > 0) {
+                    dispatch({ type: "SET_AMOUNT", amount: val });
+                    setTypedAmountDraft("");
                   }
-                  onDelete={() => setTypedAmountDraft((prev) => prev.slice(0, -1))}
-                  onDone={() => {
-                    const val = Number(typedAmountDraft);
-                    if (val > 0) {
-                      dispatch({ type: "SET_AMOUNT", amount: val });
-                      setTypedAmountDraft("");
-                    }
-                  }}
-                />
-              </div>
-            )
+                }}
+              />
+            </div>
           )}
         </StepLayout>
       );
@@ -1203,42 +1515,36 @@ export default function App() {
             total={notesTotal}
             expected={machineState.amount}
           />
-
           {machineState.notesMismatch ? (
-            <div className="mx-auto mt-6 grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="mx-auto mt-5 grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => dispatch({ type: "NOTES_RESET" })}
-                className="kiosk-focus flex min-h-20 items-center justify-center gap-3 rounded-[20px] border-2 border-[#B91C1C] bg-white px-6 py-4 text-[22px] font-bold text-[#B91C1C] hover:bg-[#FEF2F2]"
+                className="kiosk-focus flex min-h-16 items-center justify-center gap-2 rounded-[16px] border-2 border-[#B91C1C] bg-white px-5 py-3 text-[19px] font-bold text-[#B91C1C]"
               >
-                <Icon name="repeat" size={28} className="shrink-0" />
-                <span className="break-words">{t("notesResetBtn")}</span>
+                <Icon name="repeat" size={24} />
+                <span>{t("notesResetBtn")}</span>
               </button>
-
               {notesTotal > 0 && (
                 <button
                   type="button"
                   onClick={() => dispatch({ type: "NOTES_USE_TOTAL" })}
-                  className="kiosk-focus-on-primary flex min-h-20 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-[#0B3D91] px-6 py-4 text-[22px] font-bold text-white hover:bg-[#082f70]"
+                  className="kiosk-focus-on-primary flex min-h-16 items-center justify-center gap-2 rounded-[16px] bg-[#0A3678] px-5 py-3 text-[19px] font-bold text-white"
                 >
-                  <Icon name="check" size={28} className="shrink-0" />
-                  <span className="break-words">
-                    {t("notesUseTotalBtn", {
-                      total: formatINR(notesTotal),
-                    })}
-                  </span>
+                  <Icon name="check" size={24} />
+                  <span>{t("notesUseTotalBtn", { total: formatINR(notesTotal) })}</span>
                 </button>
               )}
             </div>
           ) : (
             notesTotal > 0 && (
-              <div className="mx-auto mt-6 flex max-w-3xl justify-center">
+              <div className="mx-auto mt-5 flex max-w-3xl justify-center">
                 <button
                   type="button"
                   onClick={() => dispatch({ type: "NOTES_DONE" })}
-                  className="kiosk-focus-on-primary flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#15803D] bg-[#15803D] px-8 py-4 text-[22px] font-bold text-white hover:bg-[#166534]"
+                  className="kiosk-focus-on-primary flex min-h-14 items-center gap-2 rounded-[16px] bg-[#15803D] px-7 py-3 text-[20px] font-bold text-white"
                 >
-                  <Icon name="check" size={28} />
+                  <Icon name="check" size={24} />
                   <span>{t("notesContinueBtn")}</span>
                 </button>
               </div>
@@ -1251,7 +1557,7 @@ export default function App() {
     case "fdTenure":
       activeScreen = (
         <StepLayout {...stepLayoutCommon} step={5} icon="fd" question={currentQuestion}>
-          <div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {[
               { value: "6 Months", label: t("fdTenure6m") },
               { value: "1 Year", label: t("fdTenure1y") },
@@ -1263,9 +1569,9 @@ export default function App() {
                 key={opt.value}
                 type="button"
                 onClick={() => dispatch({ type: "SET_FD_TENURE", tenure: opt.value })}
-                className="kiosk-focus flex min-h-24 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-5 text-[26px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+                className="kiosk-focus flex min-h-20 items-center justify-center gap-2 rounded-[18px] border-2 border-[#0A3678] bg-white px-5 py-4 text-[22px] font-bold text-[#0A3678] hover:bg-[#EFF6FF]"
               >
-                <Icon name="clock" size={28} className="shrink-0" />
+                <Icon name="clock" size={24} />
                 <span>{opt.label}</span>
               </button>
             ))}
@@ -1280,12 +1586,12 @@ export default function App() {
         <StepLayout {...stepLayoutCommon} step={4} icon="address" question={currentQuestion}>
           {machineState.pendingAddress ? (
             <>
-              <div className="mx-auto max-w-3xl rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-8 text-center">
-                <p className="break-words text-[28px] font-black uppercase leading-snug text-[#0B3D91] md:text-[34px]">
+              <div className="mx-auto max-w-3xl rounded-[20px] border-2 border-[#E5E7EB] bg-white px-6 py-7 text-center">
+                <p className="break-words text-[26px] font-black uppercase text-[#0A3678]">
                   {machineState.pendingAddress}
                 </p>
               </div>
-              <div className="mt-8">
+              <div className="mt-6">
                 <YesNoBar
                   yesLabel={t("yes")}
                   noLabel={t("no")}
@@ -1295,31 +1601,29 @@ export default function App() {
               </div>
             </>
           ) : (
-            <div className="mx-auto max-w-2xl space-y-6">
-              <div className="flex flex-wrap justify-center gap-4">
+            <div className="mx-auto max-w-2xl space-y-4">
+              <div className="flex flex-wrap justify-center gap-3">
                 <button
                   type="button"
                   onClick={handleMicPress}
-                  className="kiosk-focus-on-primary flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-[#0B3D91] px-6 py-4 text-[20px] font-bold text-white hover:bg-[#082f70]"
+                  className="kiosk-focus-on-primary flex min-h-14 items-center gap-2 rounded-[16px] bg-[#0A3678] px-5 py-3 text-[18px] font-bold text-white"
                 >
-                  <Icon name="mic" size={28} />
+                  <Icon name="mic" size={24} />
                   <span>{t("ui.mic.idle")}</span>
                 </button>
-
                 <button
                   type="button"
-                  aria-expanded={addressFormVisible}
                   onClick={() => setShowAddressManual((prev) => !prev)}
-                  className="kiosk-focus flex min-h-16 items-center justify-center gap-3 rounded-[20px] border-2 border-[#0B3D91] bg-white px-6 py-4 text-[20px] font-bold text-[#0B3D91] hover:bg-[#EFF6FF]"
+                  className="kiosk-focus flex min-h-14 items-center gap-2 rounded-[16px] border-2 border-[#0A3678] bg-white px-5 py-3 text-[18px] font-bold text-[#0A3678]"
                 >
-                  <Icon name="edit" size={26} />
+                  <Icon name="edit" size={22} />
                   <span>{addressFormVisible ? t("hideAddressPad") : t("useAddressPad")}</span>
                 </button>
               </div>
 
               {addressFormVisible && (
                 <form
-                  className="flex flex-col gap-4 rounded-[20px] border-2 border-[#E5E7EB] bg-white p-6"
+                  className="flex flex-col gap-3 rounded-[20px] border-2 border-[#E5E7EB] bg-white p-5"
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (typedAddressDraft.trim().length >= 4) {
@@ -1328,18 +1632,18 @@ export default function App() {
                     }
                   }}
                 >
-                  <label className="text-[20px] font-bold text-[#111827]">
+                  <label className="text-[17px] font-bold">
                     {t("typeAddressFallback")}
                     <textarea
                       rows={3}
                       value={typedAddressDraft}
                       onChange={(e) => setTypedAddressDraft(e.target.value)}
-                      className="kiosk-focus mt-2 w-full rounded-[20px] border-2 border-[#0B3D91] p-4 text-[22px] font-bold uppercase"
+                      className="kiosk-focus mt-2 w-full rounded-[14px] border-2 border-[#0A3678] p-3 text-[19px] font-bold uppercase"
                     />
                   </label>
                   <button
                     type="submit"
-                    className="kiosk-focus-on-primary min-h-16 rounded-[20px] bg-[#0B3D91] px-6 py-3 text-[22px] font-bold text-white"
+                    className="kiosk-focus-on-primary min-h-14 rounded-[14px] bg-[#0A3678] px-5 py-2.5 text-[19px] font-bold text-white"
                   >
                     {t("confirmTypedAddress")}
                   </button>
@@ -1352,7 +1656,8 @@ export default function App() {
       break;
     }
 
-    case "summary":
+    case "summary": {
+      const slipDraft = buildSlipFromState(machineState);
       activeScreen = (
         <StepLayout
           {...stepLayoutCommon}
@@ -1363,20 +1668,26 @@ export default function App() {
           {txErrorBanner && (
             <div
               role="alert"
-              className="mx-auto mb-4 max-w-3xl rounded-[16px] border-2 border-[#B91C1C] bg-[#FEF2F2] p-4 text-center text-[20px] font-bold text-[#B91C1C]"
+              className="mx-auto mb-4 max-w-3xl rounded-[16px] border-2 border-[#B91C1C] bg-[#FEF2F2] p-4 text-center text-[17px] font-bold text-[#B91C1C]"
             >
               {txErrorBanner}
             </div>
           )}
+          {slipDraft.type === "deposit" && slipDraft.amount >= 50000 && (
+            <div className="mx-auto mb-4 max-w-3xl rounded-[14px] border-2 border-[#F59E0B] bg-[#FEF3C7] p-3 text-center text-[15px] font-bold text-[#92400E]">
+              PAN Card / Form 60 reminder: Cash deposits of ₹50,000 or more require PAN verification at the counter.
+            </div>
+          )}
           <SummaryCard
             t={t}
-            data={buildSlipFromState(machineState)}
+            data={slipDraft}
             otpVerified={Boolean(pendingOtpTokenRef.current)}
             onPrint={() => {
               const needsOtp =
-                machineState.flowType === "withdraw" ||
-                ((machineState.flowType === "fd" || machineState.flowType === "address") &&
-                  (customerSession !== null || pendingAccountIdRef.current !== undefined));
+                !isPreviewMode() &&
+                (machineState.flowType === "withdraw" ||
+                  ((machineState.flowType === "fd" || machineState.flowType === "address") &&
+                    (customerSession !== null || pendingAccountIdRef.current !== undefined)));
               if (needsOtp && !pendingOtpTokenRef.current) {
                 setOtpModalOpen(true);
                 return;
@@ -1388,6 +1699,7 @@ export default function App() {
         </StepLayout>
       );
       break;
+    }
 
     case "changeSelect": {
       const changeOptions: {
@@ -1430,7 +1742,7 @@ export default function App() {
       activeScreen = (
         <section className="mx-auto flex min-h-[calc(100vh-140px)] max-w-4xl flex-col items-center justify-center px-4 py-10 text-center print:hidden">
           <span className="mic-spinner border-t-[#0A3678]!" aria-hidden="true" />
-          <h1 className="mt-6 text-[34px] font-black text-[#0F172A] md:text-[44px]">
+          <h1 className="mt-6 text-[30px] font-black text-[#0F172A] md:text-[40px]">
             {t("print.inProgress")}
           </h1>
         </section>
@@ -1439,65 +1751,121 @@ export default function App() {
 
     case "token":
       activeScreen = (
-        <TokenScreen
-          t={t}
-          token={machineState.token || "—"}
-          message={t(machineState.promptKey, {
-            token: machineState.token || "—",
-          })}
-          onRestart={() => dispatch({ type: "RESTART" })}
-        />
+        <div className="space-y-6 px-4 py-6">
+          <TokenScreen
+            t={t}
+            token={machineState.token || "—"}
+            message={t(machineState.promptKey, {
+              token: machineState.token || "—",
+            })}
+            onRestart={() => dispatch({ type: "RESTART" })}
+          />
+          {lastTokenSlipData && (
+            <SlipPrint
+              data={lastTokenSlipData}
+              lang={machineState.lang}
+              initialMode="qr-masked"
+              showControls
+              panReminder={lastPanReminder}
+            />
+          )}
+        </div>
       );
       break;
   }
 
-  // Note: /lab is intentionally NOT linked from customer screens per V3 spec.
   return (
     <>
-      <div className="flex min-h-screen flex-col bg-[#FBF8F1] print:hidden">
+      <div
+        className={`flex min-h-screen flex-col bg-[#FBF8F1] print:hidden ${
+          highContrast ? "slip-saathi-hc" : ""
+        }`}
+      >
         <SafetyBanner
           text={machineState.safetyAlert ? t("safety.pinWarning") : t("ui.safety")}
           alert={machineState.safetyAlert}
         />
 
-        <div className="border-b border-[#DCE4EE] bg-[#FFFDF9] px-4 py-1.5 text-center text-[15px] font-semibold text-[#475569]">
-          {t("ui.demoOnly")}
-        </div>
+        {simulatedOffline && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-center gap-2 border-b border-[#F59E0B] bg-[#FEF3C7] px-4 py-1.5 text-center text-[13px] font-black text-[#92400E]"
+          >
+            <Icon name="warning" size={16} className="shrink-0" />
+            <span>Offline Village Mode Active — Using Local AI &amp; Cached Audio</span>
+          </div>
+        )}
+
+        <OfflineBanner
+          isOnline={isOnline}
+          isLocalDemo={isLocalMode()}
+          hasDraft={Boolean(savedDraft && machineState.step === "start")}
+          onResumeDraft={() => {
+            if (!savedDraft) return;
+            dispatch({ type: "SELECT_LANGUAGE", lang: savedDraft.lang });
+            if (savedDraft.flowType) {
+              dispatch({ type: "CHOOSE_PURPOSE", choice: savedDraft.flowType });
+            }
+            setSavedDraft(null);
+          }}
+          onDiscardDraft={() => {
+            clearLocalDraft();
+            setSavedDraft(null);
+          }}
+        />
 
         {chromeNoticeVisible && (
           <div
             role="status"
-            className="flex items-center justify-center gap-3 border-b border-[#BFDBFE] bg-[#EFF6FF] px-6 py-2.5 text-center text-[17px] font-bold text-[#0A3678]"
+            className="flex flex-wrap items-center justify-center gap-2 border-b border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2 text-center text-[14px] font-bold text-[#0A3678]"
           >
-            <Icon name="help" size={22} className="shrink-0" />
+            <Icon name="help" size={18} className="shrink-0" />
             <span>{t("ui.useChrome")}</span>
+            <button
+              type="button"
+              onClick={() => setVoiceDoctorOpen(true)}
+              className="rounded-[8px] border border-[#0A3678] bg-white px-2.5 py-0.5 text-[12px] font-bold text-[#0A3678]"
+            >
+              Open Voice Check
+            </button>
           </div>
         )}
 
         {machineState.idleWarning && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-center gap-4 border-b-2 border-[#F59E0B] bg-white px-6 py-3.5 text-[20px] font-bold text-[#0F172A]"
+            className="flex flex-wrap items-center justify-center gap-4 border-b-2 border-[#F59E0B] bg-white px-6 py-3 text-[18px] font-bold text-[#0F172A]"
           >
-            <Icon name="clock" size={26} className="text-[#0A3678]" />
-            <span>{t("idle.warning")}</span>
+            <Icon name="clock" size={24} className="text-[#0A3678]" />
+            <span>
+              {t("idle.warning")}
+              {idleRemainingSeconds !== null ? ` (${idleRemainingSeconds}s)` : ""}
+            </span>
             <button
               type="button"
               onClick={() => dispatch({ type: "REPEAT" })}
-              className="kiosk-focus-on-primary min-h-14 rounded-[16px] bg-[#0A3678] px-6 py-2.5 text-[18px] font-bold text-white transition-colors hover:bg-[#08295C]"
+              className="kiosk-focus-on-primary min-h-12 rounded-[14px] bg-[#0A3678] px-5 py-2 text-[16px] font-bold text-white"
             >
               {t("stillHere")}
             </button>
           </div>
         )}
 
-        <main className="flex flex-1 flex-col">
+        <main
+          className={`flex flex-1 flex-col ${
+            kioskLayout ? "w-full" : "mx-auto w-full max-w-5xl"
+          }`}
+        >
           {activeScreen}
 
           {testModeOpen && (
             <div className="mx-auto w-full max-w-4xl px-4 pb-8">
               <TestModePanel
                 samples={getStepSamples(machineState)}
+                onSwitchToVoice={() => {
+                  setTestModeOpen(false);
+                  handleMicPress();
+                }}
                 onSubmit={(spokenText) => {
                   setUsedTestMode(true);
                   handleSpeechInput(spokenText);
@@ -1512,11 +1880,28 @@ export default function App() {
           previewMode={previewMode}
           demoSmsMode={demoSmsMode}
           testModeOpen={testModeOpen}
+          kioskLayout={kioskLayout}
+          highContrast={highContrast}
+          simulatedOffline={simulatedOffline}
           onRetryHealth={() => void retryHealth()}
           onOpenSmsInbox={() => {
             setSmsFilterMobile(undefined);
             setSmsDrawerOpen(true);
           }}
+          onOpenVoiceDoctor={() => setVoiceDoctorOpen(true)}
+          onToggleLayout={() => setKioskLayout((k) => !k)}
+          onToggleHighContrast={() => {
+            setHighContrast((prev) => {
+              const next = !prev;
+              try {
+                window.localStorage.setItem(A11Y_HC_KEY, next ? "1" : "0");
+              } catch {
+                // Ignore
+              }
+              return next;
+            });
+          }}
+          onToggleSimulatedOffline={() => setSimulatedOffline(!simulatedOffline)}
           onToggleTestMode={() => setTestModeOpen((open) => !open)}
           onOpenAdmin={() => navigateView("admin")}
         />
@@ -1524,64 +1909,174 @@ export default function App() {
 
       {printSlipData && (
         <div className="hidden print:block">
-          <SlipPrint data={printSlipData} />
+          <SlipPrint
+            data={printSlipData}
+            lang={machineState.lang}
+            initialMode="qr-masked"
+            panReminder={lastPanReminder}
+          />
         </div>
       )}
 
       {settingsOpen && (
-        <SettingsDialog
-          value={machineState.branch}
-          onSave={(settings: BranchSettings) => {
-            saveBranchSettings(settings);
-            dispatch({ type: "UPDATE_SETTINGS", settings });
-            setSettingsOpen(false);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <SettingsDialog
+            value={machineState.branch}
+            onSave={(settings: BranchSettings) => {
+              saveBranchSettings(settings);
+              dispatch({ type: "UPDATE_SETTINGS", settings });
+              setSettingsOpen(false);
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      <VoiceConsentModal
+        open={voiceConsentOpen}
+        lang={machineState.lang}
+        onAllow={() => {
+          setVoiceConsentGranted(true);
+          try {
+            window.localStorage.setItem(VOICE_CONSENT_KEY, "granted");
+          } catch {
+            // Ignore
+          }
+          setVoiceConsentOpen(false);
+          setTestModeOpen(false);
+          turnIdRef.current += 1;
+          void runListenTurn(turnIdRef.current, true);
+        }}
+        onUseButtons={() => {
+          setVoiceConsentOpen(false);
+          setForceFallbackButtons(true);
+        }}
+      />
+
+      {voiceDoctorOpen && (
+        <Suspense fallback={null}>
+          <VoiceDoctorDrawer
+            open={voiceDoctorOpen}
+            lang={machineState.lang}
+            voiceOutput={voiceOutputRef.current}
+            onClose={() => setVoiceDoctorOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Floating Ask Buddy button — works mid-form without clearing entered fields */}
+      <button
+        type="button"
+        onClick={() => {
+          voiceOutputRef.current?.unlock();
+          setBuddyOpen(true);
+        }}
+        aria-label="Open Slip Saathi Buddy"
+        className="kiosk-focus-on-primary fixed right-4 bottom-20 z-[60] flex min-h-12 items-center gap-2 rounded-full border-2 border-[#F59E0B] bg-[#0A3678] px-4 py-2.5 text-[14px] font-black text-white shadow-lg transition-transform hover:-translate-y-0.5 print:hidden"
+      >
+        <Icon name="mic" size={18} />
+        <span>Ask Buddy</span>
+      </button>
+
+      {buddyOpen && (
+        <Suspense fallback={null}>
+          <BuddyDrawer
+            open={buddyOpen}
+            lang={machineState.lang}
+            currentStep={machineState.step}
+            activeForm={machineState.flowType ?? undefined}
+            voiceOutput={voiceOutputRef.current}
+            onClose={() => setBuddyOpen(false)}
+            onApplySuggestion={(res) => {
+              const code = res.suggestedFormCode;
+              if (!code) return;
+              if (code === "new_account") {
+                if (machineState.step === "start") dispatch({ type: "START" });
+                setPurposeSubView("register");
+                return;
+              }
+              if (
+                code === "withdraw_high" ||
+                code === "fd" ||
+                code === "address" ||
+                code === "cheque_book" ||
+                code === "nominee"
+              ) {
+                const matchedForm = forms.find((f) => f.code === code);
+                if (matchedForm) {
+                  setSelectedPermissionForm(matchedForm);
+                  setPurposeSubView("permission");
+                  if (machineState.step === "start" || machineState.step === "language") {
+                    dispatch({ type: "SELECT_LANGUAGE", lang: machineState.lang });
+                  }
+                }
+                return;
+              }
+              // Tier 1 DIRECT form navigation
+              activePermissionRef.current = null;
+              const targetFlow =
+                code === "withdraw"
+                  ? "withdraw"
+                  : code === "token" || code === "help"
+                    ? "other"
+                    : "deposit";
+              dispatch({ type: "CHOOSE_PURPOSE", choice: targetFlow });
+              if (res.extracted?.amount && targetFlow !== "other") {
+                dispatch({ type: "SET_AMOUNT", amount: res.extracted.amount });
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {otpModalOpen && (
-        <OtpVerificationModal
-          customer={customerSession}
-          accountDigitsHint={accountDigits}
-          demoSmsMode={demoSmsMode}
-          purpose={
-            machineState.flowType === "fd"
-              ? "FD"
-              : machineState.flowType === "address"
-                ? "ADDRESS_CHANGE"
-                : "WITHDRAW"
-          }
-          onVerified={(res: OtpVerifyResponse, resolved: CustomerSession) => {
-            setCustomerSession(resolved);
-            pendingAccountIdRef.current = resolved.accountId;
-            if (
-              (machineState.flowType === "withdraw" || machineState.flowType === "fd") &&
-              res.availableBalance < machineState.amount
-            ) {
-              setOtpModalOpen(false);
-              setTxErrorBanner(
-                `Insufficient balance (Available: ${formatINR(res.availableBalance)}, Requested: ${formatINR(machineState.amount)}). Please lower the amount.`,
-              );
-              return;
+        <Suspense fallback={null}>
+          <OtpVerificationModal
+            customer={customerSession}
+            accountDigitsHint={accountDigits}
+            demoSmsMode={demoSmsMode}
+            purpose={
+              machineState.flowType === "fd"
+                ? "FD"
+                : machineState.flowType === "address"
+                  ? "ADDRESS_CHANGE"
+                  : "WITHDRAW"
             }
-            pendingOtpTokenRef.current = res.verificationToken;
-            setOtpModalOpen(false);
-            dispatch({ type: "SUMMARY_PRINT" });
-          }}
-          onCancel={() => setOtpModalOpen(false)}
-          onOpenSmsInbox={() => {
-            setSmsFilterMobile(undefined);
-            setSmsDrawerOpen(true);
-          }}
-        />
+            onVerified={(res: OtpVerifyResponse, resolved: CustomerSession) => {
+              setCustomerSession(resolved);
+              pendingAccountIdRef.current = resolved.accountId;
+              if (
+                (machineState.flowType === "withdraw" || machineState.flowType === "fd") &&
+                res.availableBalance < machineState.amount
+              ) {
+                setOtpModalOpen(false);
+                setTxErrorBanner(
+                  `Insufficient balance (Available: ${formatINR(res.availableBalance)}, Requested: ${formatINR(machineState.amount)}).`,
+                );
+                return;
+              }
+              pendingOtpTokenRef.current = res.verificationToken;
+              setOtpModalOpen(false);
+              dispatch({ type: "SUMMARY_PRINT" });
+            }}
+            onCancel={() => setOtpModalOpen(false)}
+            onOpenSmsInbox={() => {
+              setSmsFilterMobile(undefined);
+              setSmsDrawerOpen(true);
+            }}
+          />
+        </Suspense>
       )}
 
-      <DemoSmsDrawer
-        open={smsDrawerOpen}
-        initialMobile={smsFilterMobile}
-        onClose={() => setSmsDrawerOpen(false)}
-      />
+      {smsDrawerOpen && (
+        <Suspense fallback={null}>
+          <DemoSmsDrawer
+            open={smsDrawerOpen}
+            initialMobile={smsFilterMobile}
+            onClose={() => setSmsDrawerOpen(false)}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

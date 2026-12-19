@@ -81,10 +81,19 @@ export interface Ticket {
   name?: string;
   amount?: number;
   fdTenure?: string;
+  newAddress?: string;
+  panReminder?: boolean;
+  permissionRequestId?: string;
   lang: Lang;
   createdAt: string;
   status: string;
   otpVerified?: boolean;
+  approvedBy?: string;
+  approvedAt?: string;
+  servedBy?: string;
+  servedAt?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
   handledBy?: string;
 }
 

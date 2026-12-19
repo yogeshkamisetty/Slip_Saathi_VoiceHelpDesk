@@ -2,67 +2,69 @@
   <img src="public/logo.svg" alt="Slip Saathi logo" width="56" />
 </p>
 
-# Slip Saathi — Java Spring Boot Voice Banking Help Desk
+# Slip Saathi — Local-First Voice Banking Help Desk (PWA)
 
-A multilingual **Java 21 + Spring Boot 3.4 + Maven + PostgreSQL** banking help desk that helps low-literacy and rural customers fill Cash Deposit slips, OTP-verified Cash Withdrawal slips, Fixed Deposit (FD) forms, Address Change requests (applied when served by staff), and online New Account KYC registrations in **Telugu, Hindi, and Indian English**.
+A multilingual, **100% local-first** Progressive Web App (React 19 + TypeScript + Vite + Tailwind CSS + `IndexedDB`) that guides customers through **Cash Deposits**, **OTP-verified Withdrawals**, **Fixed Deposits**, **Address/KYC Requests**, and **Two-Tier Bank Permissions** in **Telugu, Hindi, and Indian English** (Tamil marked *Coming Soon*).
+
+> **Local Demo Mode (On-Device):** This build runs completely standalone in the browser with **NO Java, Maven, PostgreSQL, Docker, or API key required**. All demo accounts, tickets, permissions, ledger entries, simulated SMS/OTP alerts, and audit logs live locally inside `IndexedDB` (`slip-saathi-local-db`) with automatic `localStorage` fallback. **No real bank CBS, live SMS delivery, Aadhaar e-KYC, or server-grade HSM is claimed.**
 
 ---
 
-## Run (Docker — Recommended)
-Set a signing secret (`JWT_SECRET`, minimum 32 characters) and start PostgreSQL 16 + Java 21 Spring Boot (with embedded React UI) on port **8081**:
+## Run Locally (PC)
 ```powershell
-$env:JWT_SECRET = "replace-with-a-random-32-plus-character-secret"
-docker compose up --build
+npm.cmd install
+npm.cmd run dev
 ```
-- **Customer Dashboard (no upfront login):** `http://localhost:8081/`
-- **Unified Bank Personnel Login (`/admin` & `/staff`):** `http://localhost:8081/admin`
+Open:
+- **Customer Mobile/PWA App:** `http://localhost:8443/`
+- **Branch Kiosk Layout:** `http://localhost:8443/kiosk`
+- **Bank Authority Portal (`/admin`, `/staff`, `/login`):** `http://localhost:8443/admin`
+- **Voice Accuracy Lab:** `http://localhost:8443/lab`
+- **Product Demo Video:** `http://localhost:8443/video`
+- **All-Screens Demo Switcher:** `http://localhost:8443/demo`
 
-## Run Locally Without Docker (Java 21 + Maven + Node)
-1. Build frontend into `dist/` (served automatically by Spring Boot from `../dist/`):
-   ```powershell
-   npm install
-   npm run build
-   ```
-2. Run Spring Boot on port **8081** using the local H2 file profile (or PostgreSQL):
-   ```powershell
-   cd backend
-   mvn spring-boot:run -Dspring-boot.run.profiles=h2
-   ```
-   *(Or run `npm run dev` on `:8443` while Spring Boot runs on `:8081` — Vite proxies `/api` to `localhost:8081` automatically.)*
-
----
-
-## Seeded Bank, Accounts & Staff Roles
-**Bank:** `Grameen Sahakari Bank` across 2 Sub-Offices (`GSB-0142` Rampur Main, `GSB-0143` Tenali Sub-Office) with **9 demo customer accounts** (e.g. mobile `9848011223` / account `123456784521`, and sample passbook `50123456789` for `LAKSHMI DEVI`).
-
-Demo staff accounts are only seeded when `SEED_DEMO_DATA=true` and passwords are provided via environment variables (`SEED_ADMIN_PASSWORD`, `SEED_SUBMGR1_PASSWORD`, `SEED_SUBMGR2_PASSWORD`, `SEED_OFFICER1_PASSWORD`, `SEED_OFFICER2_PASSWORD`):
-
-| Role | Username | Permissions |
-|---|---|---|
-| **Main Bank Manager (`ADMIN`)** | `manager.admin` | All branches, KYC Verify, High-Value `> ₹50,000` Approvals, Staff CRUD, Audit Logs |
-| **Sub-Manager 1 (`SUB_MANAGER`)** | `submgr.office1` | Rampur (`GSB-0142`) KYC Verify → Simulated SMS, High-Value Approvals, Office 1 Ledger |
-| **Sub-Manager 2 (`SUB_MANAGER`)** | `submgr.office2` | Tenali (`GSB-0143`) KYC Verify → Simulated SMS, High-Value Approvals, Office 2 Ledger |
-| **Bank Officer 1 (`OFFICER`)** | `officer.counter1` | Rampur Counter Token Queue & Settle Tickets (`MARK SERVED`) |
-| **Bank Officer 2 (`OFFICER`)** | `officer.counter2` | Tenali Counter Token Queue & Settle Tickets (`MARK SERVED`) |
+### Test Microphone on an Android Phone via USB (`secure context`)
+Android Chrome blocks microphone access over plain `http://192.168.x.x`. Use USB port forwarding so the phone accesses `http://localhost:8443` (treated as a **secure context**):
+```powershell
+adb reverse tcp:8443 tcp:8443
+```
+Then open `http://localhost:8443` in Android Chrome.
 
 ---
 
-## Key Security & Banking Workflows
-- **Existing Customer Quick Lookup:** Enter unique **10-digit Mobile** or **12-digit Account Number** on `/` to fetch masked identity (`XXXX XXXX 4521`) instead of re-entering everything.
-- **New Customer KYC Onboarding:** Fill New Account form online → queues to **Sub-Manager & Bank Manager** portals → **"Verify & Send SMS"** activates the account and logs a simulated welcome SMS.
-- **Mobile OTP + High-Value Maker-Checker:** Cash withdrawals require a **6-digit SHA-256 hashed OTP** (inspectable via the **Demo SMS Inbox** by logged-in staff when `SMS_MODE=demo`). Withdrawals above `₹50,000` require **Manager / Sub-Manager approval** before counter payout, and the `₹100,000` daily withdrawal limit is enforced at both ticket creation and counter payout.
-- **ACID Ledger & Audit Trail:** Every counter deposit/withdrawal/FD settlement writes a single-entry `ledger_entries` row inside a database transaction with pessimistic locking (`@Lock(PESSIMISTIC_WRITE)` on ticket and account rows), `Idempotency-Key` deduplication, unique `(token_day, token)` numbers, BCrypt passwords, HttpOnly JWT cookies, brute-force lockout, and `audit_logs`.
+## Demo Accounts & Staff Portal Credentials
+Demo credentials are visible inside the collapsible **"Demo Credentials (Local Sandbox)"** panel on `/admin` and stored exclusively as **salted SHA-256 hashes** in `IndexedDB`:
+- **Main Bank Manager (`ADMIN`, `ALL`):** `manager.admin` / `Admin@Smart2026`
+- **Sub-Manager Rampur (`SUB_MANAGER`, `OFFICE_1`):** `submgr.office1` / `SubMgr1@2026`
+- **Sub-Manager Tenali (`SUB_MANAGER`, `OFFICE_2`):** `submgr.office2` / `SubMgr2@2026`
+- **Counter Officer Rampur (`OFFICER`, `OFFICE_1`):** `officer.counter1` / `Officer1@2026`
+- **Counter Officer Tenali (`OFFICER`, `OFFICE_2`):** `officer.counter2` / `Officer2@2026`
 
-## Optional Gemini Key
-Copy `.env.example` to `.env` and set `GEMINI_API_KEY` to enable passbook JPEG OCR (`/api/passbook`) and Gemini cloud voice (`/api/speak`). Without it, all 185 pre-baked audio clips, browser speech, keypad, and buttons still work.
+Sample customer lookups: mobile `9848011223` / account `123456784521` (`SAVITRI DEVI`), sample passbook `50123456789` (`LAKSHMI DEVI`).
 
-## Not Built
-- **Real SMS delivery:** Uses simulated SMS (`notifications` table + staff-authenticated `/api/demo/sms` drawer in demo mode); no paid SMS provider is integrated.
-- **FD records, interest & maturity:** FD settlement debits the account and logs an `FD_LOCK` ledger entry, with no separate FD schedule, interest calculation, or maturity handling.
-- **Staff password change/reset & account statements:** No self-service password change/reset flow or downloadable customer account statements.
-- **Ticket cancellation, cleanup & pagination:** Expired tickets are refused at serve time, with no cancel endpoint, background expiry sweep, or paginated list endpoints.
-- **Automated PostgreSQL test suite:** Automated Spring Boot tests run against H2 in PostgreSQL compatibility mode; CI verifies Docker Compose + PostgreSQL boot and health endpoints.
+---
 
-## Tech Stack
-- **Backend:** Java 21 LTS, Spring Boot 3.4, Spring Security 6, Spring Data JPA, Flyway, PostgreSQL 16, H2, JJWT, Maven 3.9
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Web Speech API, Vitest
+## Key Capabilities
+- **Hybrid Conversational AI Buddy (`Ask Buddy`):** Auto-detects Telugu script, Devanagari, Tenglish, and Hinglish; answers `EXPLAIN`-first questions (FD, PAN/Form 60, senior bank-visit checklist, QR privacy) before showing clean wrapped action buttons. Powered by Gemini (`gemini-3.5-flash-lite` → `gemini-3.8-flash` fallback via Node-side `POST /api/buddy`) with seamless offline fallback to `localBuddy.ts`.
+- **Multilingual Voice Input + Auto-Detect AI Mic + ElevenLabs Dynamic TTS:**
+  - All 185 pre-baked MP3 clips (`public/audio/en/`, `hi/`, `te/`) play 100% offline with 4-way concurrent SW caching.
+  - 1-tap spoken language pills (`Auto` | `EN` | `తెలుగు` | `हिन्दी`) in `BuddyDrawer`, safe `MediaRecorder` → `POST /api/transcribe` (12 s max, 1.5 MB cap, consent-gated), and optional **ElevenLabs Free-Tier TTS** (`POST /api/speak`, `eleven_v4_turbo` → `eleven_v4` retry, server 60-entry + client 40-entry Blob LRU caches, barge-in abort).
+  - Never feeds Telugu/Hindi script into an English OS voice (`NO_OS_VOICE` guard); includes 1-click **Voice Check / Mic Doctor** and **Prompt Playback Plan Inspector** (`/lab`).
+- **Two-Tier Permission Engine + Live 2-Tab Sync:**
+  - **Tier 1 (`DIRECT`):** Cash Deposit (PAN/Form 60 reminder ≥ ₹50,000), Cash Withdrawal (≤ ₹50,000), Counter Queue Token, Cheque Deposit draft.
+  - **Tier 2 (`APPROVAL_REQUIRED`):** High-Value Withdrawal (`> ₹50,000`), Fixed Deposit (FD), Address/KYC/Mobile Update, New Account Opening, Cheque Book Request, Nominee Update — approved in `/admin → Permissions`, synced live to **My Requests & Slips** via `BroadcastChannel("slip-saathi-sync")` (+ `localStorage` fallback).
+- **Dual-Mode Printable A5 Slip + Cash Note Calculator + Family Checklist:** Default **QR-Masked Mode** for xerox shops (hides full account digits, encodes only opaque token ID `SLIPSAATHI:T:<token>`), collapsible `₹500–₹10 + Coins` calculator with ₹2,000 note warning, dotted cut/fold guide, translated wet-signature warning (*"DO NOT SIGN AT HOME"*), and **Copy Family Checklist** (zero raw 8+ digit numbers).
+- **Elderly Accessibility & Offline Demo Resilience:** Header **`A+`** high-contrast mode (`.slip-saathi-hc`, 118% font, ≥48 px tap targets) and **`Simulate Village Offline Mode`** toggle forcing local AI & audio with zero network calls.
+- **Local Ledger, Privacy & Audit Controls:** Shared `privacyScrubber` blocking PIN/OTP/CVV/MPIN/password and redacting 8+ digit runs, duplicate KYC approval blocked (`409`), true Maker-Checker enforcement (`403`), 30 s OTP cooldown, balanced double-entry paired ledger legs, SHA-256 tamper-evident audit hash chain + **Verify Hash Chain**, **Live Session Metrics**, and **Reset Local Demo Data**.
+
+---
+
+## Scripts
+- `npm.cmd run dev` — Vite dev server on `:8443` (local mode + `/api/buddy`, `/api/transcribe`, `/api/speak` dev middleware; zero `localhost:8081` proxy errors)
+- `npm.cmd run verify:audio` — Verify all 185 offline MP3 clips (`en` / `hi` / `te`)
+- `.\node_modules\.bin\tsc.cmd --noEmit` — Strict TypeScript check
+- `npm.cmd test` — Vitest suite (`174/174` tests across `12` files)
+- `npm.cmd run build` — Production build to `dist/`
+- `npm.cmd run preview` — Serve `dist/` locally
+
+> Note: The legacy Java Spring Boot backend under `backend/` is preserved untouched as an optional remote-mode archive (`VITE_DATA_MODE=remote`).

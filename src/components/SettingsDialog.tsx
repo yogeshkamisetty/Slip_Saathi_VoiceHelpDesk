@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { resetLocalDemoData } from "../api";
 import type { BranchSettings } from "../types";
 import { Icon } from "./Icon";
 
@@ -10,6 +11,7 @@ export interface SettingsDialogProps {
 
 export function SettingsDialog({ value, onSave, onClose }: SettingsDialogProps) {
   const [draft, setDraft] = useState<BranchSettings>(value);
+  const [resetNote, setResetNote] = useState<string | undefined>();
 
   useEffect(() => {
     setDraft(value);
@@ -127,6 +129,26 @@ export function SettingsDialog({ value, onSave, onClose }: SettingsDialogProps) 
             <Icon name="close" size={22} />
             <span>Cancel</span>
           </button>
+        </div>
+
+        <div className="mt-6 border-t border-[#E2E8F0] pt-4">
+          <p className="text-[14px] font-bold text-[#475569]">
+            Local Demo Sandbox Storage (`slip-saathi-local-db`)
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                void resetLocalDemoData().then(() => {
+                  setResetNote("Local demo database reset & re-seeded.");
+                });
+              }}
+              className="kiosk-focus min-h-11 rounded-[12px] border-2 border-[#B91C1C] bg-white px-4 py-2 text-[14px] font-bold text-[#B91C1C] hover:bg-[#FEF2F2]"
+            >
+              Reset Local Demo Data
+            </button>
+            {resetNote && <span className="text-[14px] font-bold text-[#15803D]">{resetNote}</span>}
+          </div>
         </div>
       </form>
     </div>

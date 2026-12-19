@@ -9,6 +9,7 @@ backend/target/
 .env
 .env*
 !.env.example
+.vercel/
 .vite/
 vite.config.*.timestamp-*
 *.tsbuildinfo

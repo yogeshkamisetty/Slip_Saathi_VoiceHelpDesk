@@ -2,6 +2,36 @@
 @import "tailwindcss";
 
 @layer base {
+  .slip-saathi-hc {
+    font-size: 118%;
+    overflow-x: clip;
+  }
+
+  .slip-saathi-hc .kiosk-card,
+  .slip-saathi-hc .kiosk-card-interactive {
+    border-width: 3px;
+    border-color: #000000;
+    background-color: #ffffff;
+    color: #000000;
+  }
+
+  .slip-saathi-hc button {
+    min-height: 48px;
+    border-width: 2px;
+  }
+
+  .slip-saathi-hc p,
+  .slip-saathi-hc span,
+  .slip-saathi-hc label {
+    color: inherit;
+  }
+
+  .slip-saathi-hc .kiosk-focus:focus-visible,
+  .slip-saathi-hc .kiosk-focus-on-primary:focus-visible {
+    outline: 4px solid #b45309;
+    outline-offset: 2px;
+  }
+
   :root {
     --bg-canvas: #fbf8f1;
     --bg-surface: #ffffff;

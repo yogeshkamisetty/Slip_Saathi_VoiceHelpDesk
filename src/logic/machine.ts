@@ -131,6 +131,7 @@ export type MachineEffect =
         helpCategory?: string;
         message?: string;
         maskedAccount?: string;
+        rawAccountNumber?: string;
         name?: string;
         amount?: number;
         lang: Lang;
@@ -155,6 +156,7 @@ export const IDLE_CLEAR_SECONDS = 60;
 export const HIGH_VALUE_THRESHOLD = 200_000;
 export const MIN_OPEN_ACCOUNT_DIGITS = 9;
 
+export const BRANCH_SETTINGS_STORAGE_KEY = "slip-saathi.branch-settings";
 export const DEFAULT_BRANCH_SETTINGS: BranchSettings = {
   bankName: "Grameen Sahakari Bank (Demo)",
   branchName: "Rampur Mandal Branch",
@@ -599,6 +601,7 @@ function startPrintTransition(state: MachineState): TransitionResult {
     branchCode: state.branch.branchCode,
     type: state.flowType,
     maskedAccount: maskAccountForTicket(slip.accountNumber),
+    rawAccountNumber: slip.accountNumber.replace(/\D/g, "") || undefined,
     name: slip.name,
     ...(state.flowType !== "address" ? { amount: slip.amount } : {}),
     ...(state.flowType === "fd" && slip.fdTenure
@@ -1033,15 +1036,15 @@ export function transition(currentState: MachineState, event: MachineEvent): Tra
       }
       if (event.type === "PASSBOOK_ERROR") {
         const errKey = event.errorKey ?? "passbook.unreadable";
-        // Speak the reason and return to saying the account number
+        // Stay on passbook screen so the user sees the clear error frame & can retry or cancel
         return {
           state: {
             ...state,
-            step: "account",
+            step: "passbook",
             passbookBusy: false,
             passbookErrorKey: errKey,
             pendingPassbook: null,
-            promptKey: "account.ask",
+            promptKey: "passbook.ask",
             errorKey: errKey,
             failures: state.failures + 1,
             totalRetries: state.totalRetries + 1,

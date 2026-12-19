@@ -1,5 +1,5 @@
 {
-  "name": "figma-make-app",
+  "name": "slip-saathi",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
     "start": "vite preview",
     "preview": "vite preview",
     "test": "vitest run src/",
+    "verify:audio": "node scripts/verify-audio-parity.mjs",
     "format": "oxfmt"
   },
   "dependencies": {

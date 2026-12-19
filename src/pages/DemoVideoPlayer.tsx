@@ -104,16 +104,16 @@ export function DemoVideoPlayer({ onExit }: { onExit?: () => void }) {
   useEffect(() => {
     if (!playing) return undefined;
     const id = window.setInterval(() => {
-      setElapsed((prev) => {
-        if (prev + 0.2 >= TOTAL_DURATION_SEC) {
-          setPlaying(false);
-          return TOTAL_DURATION_SEC;
-        }
-        return Number((prev + 0.2).toFixed(1));
-      });
+      setElapsed((prev) => Math.min(TOTAL_DURATION_SEC, Number((prev + 0.2).toFixed(1))));
     }, 200);
     return () => window.clearInterval(id);
   }, [playing]);
+
+  useEffect(() => {
+    if (playing && elapsed >= TOTAL_DURATION_SEC) {
+      setPlaying(false);
+    }
+  }, [elapsed, playing]);
 
   // Speak narration + subtle warm chord at each scene boundary when playing with sound
   useEffect(() => {
