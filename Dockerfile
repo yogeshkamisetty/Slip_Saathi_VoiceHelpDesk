@@ -7,6 +7,7 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY .figma ./.figma
 COPY seed ./seed
 COPY public ./public
+COPY shared ./shared
 COPY src ./src
 RUN npm run build
 
